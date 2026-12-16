@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>DisplayProductID</key>
+	<integer>60672</integer>
+	<key>DisplayProductName</key>
+	<string>XENEON EDGE</string>
+	<key>DisplayVendorID</key>
+	<integer>3672</integer>
+	<key>IODisplayEDID</key>
+	<data>
+	AP///////wAOWADtAQEBARcVAQS1Iwp4Ou6Ro1RMmSYPUFQhCAABAQEBAQEBAQEBAQEB
+	AQEB6DUApqDQeCA8DpIAbXEQAAAaAAAA/ABYRU5FT04gRURHRQogAAAA/wAyNjg2MjYw
+	NTU2OTgAAAAA/QAyPR5FEQEKICAgICAgAXwCAwsB4gDA4wUAAAEdAHJR0B4gbihVAFnD
+	EAAAHgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+	AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+	QQ==
+	</data>
+</dict>
+</plist>
