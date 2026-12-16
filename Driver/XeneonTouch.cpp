@@ -17,13 +17,17 @@ struct XeneonTouch_IVars {
     IOFixed lastX;
     IOFixed lastY;
     uint32_t moves;
+    uint32_t scaleX;   // per-mille
+    uint32_t scaleY;
 };
 
 bool XeneonTouch::init()
 {
     if (!super::init()) return false;
     ivars = IONewZero(XeneonTouch_IVars, 1);
-    return ivars != nullptr;
+    if (!ivars) return false;
+    ivars->scaleX = ivars->scaleY = 1000;
+    return true;
 }
 
 void XeneonTouch::free()
@@ -51,17 +55,22 @@ kern_return_t IMPL(XeneonTouch, Start)
     if (CopyProperties(&mine) == kIOReturnSuccess && mine) {
         OSObject *uuid = mine->getObject("XeneonDisplayUUID");
         if (uuid) props->setObject("displayUUID", uuid);
+        // WindowServer maps the 0..1 touch range onto the display's default
+        // mode (1920x1080 for the Xeneon, from its EDID) instead of the mode in
+        // use (2560x720). These per-mille factors pre-scale the touch range so
+        // it covers the real screen. Measured 2026-12-16 with tools/calibrate.
+        OSNumber *sx = OSDynamicCast(OSNumber, mine->getObject("XeneonScaleXPermille"));
+        OSNumber *sy = OSDynamicCast(OSNumber, mine->getObject("XeneonScaleYPermille"));
+        ivars->scaleX = sx ? sx->unsigned32BitValue() : 1000;
+        ivars->scaleY = sy ? sy->unsigned32BitValue() : 1000;
         mine->release();
     }
     props->setObject(kIOHIDEventDriverHandlesReport, kOSBooleanTrue);
     props->setObject("DisplayIntegrated", kOSBooleanTrue);
-    // WindowServer maps touches through the touch surface's physical size and
-    // the display's physical size from its EDID. The Xeneon's EDID claims
-    // 340 x 201 mm (the real panel is about 344 x 97 mm), so give the touch
-    // surface the same size as the EDID to make touches land 1:1.
+    // Real active area of the panel (the controller reports 217 x 91 mm).
     OSDictionary *surface = OSDictionary::withCapacity(2);
-    setNumber(surface, "Width", (uint64_t)(340.44 * 65536));
-    setNumber(surface, "Height", (uint64_t)(200.97 * 65536));
+    setNumber(surface, "Width", (uint64_t)350 << 16);   // measured by Alex: 350 x 105 mm
+    setNumber(surface, "Height", (uint64_t)105 << 16);
     props->setObject(kIOHIDSurfaceDimensionsKey, surface);
     surface->release();
     setNumber(props, "PrimaryUsagePage", kHIDPage_Digitizer);
@@ -100,8 +109,8 @@ void XeneonTouch::handleReport(uint64_t timestamp, uint8_t *report, uint32_t rep
     uint32_t ry = report[4] | (report[5] << 8);
     if (rx > kMaxX) rx = kMaxX;
     if (ry > kMaxY) ry = kMaxY;
-    IOFixed x = (IOFixed)(((uint64_t)rx << 16) / kMaxX);
-    IOFixed y = (IOFixed)(((uint64_t)ry << 16) / kMaxY);
+    IOFixed x = (IOFixed)(((uint64_t)rx << 16) * ivars->scaleX / 1000 / kMaxX);
+    IOFixed y = (IOFixed)(((uint64_t)ry << 16) * ivars->scaleY / 1000 / kMaxY);
 
     // On lift the controller may report 0,0; keep the last position.
     if (!down) { x = ivars->lastX; y = ivars->lastY; }
