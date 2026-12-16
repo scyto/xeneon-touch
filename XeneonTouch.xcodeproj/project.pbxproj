@@ -12,6 +12,8 @@
 		59654774209017374D82CE2D /* XeneonTouchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AAFD1F05D51B4D44A55545B /* XeneonTouchApp.swift */; };
 		628FE8E8EFBDF715B9E160AD /* XeneonTouch.iig in Sources */ = {isa = PBXBuildFile; fileRef = 586CAA6DCEBEBFF24D169A4E /* XeneonTouch.iig */; };
 		6BD4E5AD6525C0A8CAD72A2B /* Driver.dext in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = 0B4DFB30403B1E4FF2DCCB2E /* Driver.dext */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		73F562A429985911A50EF35B /* XeneonTouchMT.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7157ADB51447668350990207 /* XeneonTouchMT.cpp */; };
+		8E73AF83E2A362628B5ADC23 /* XeneonTouchMT.iig in Sources */ = {isa = PBXBuildFile; fileRef = 4DAF836018D2BB044BD68551 /* XeneonTouchMT.iig */; };
 		A5997F88451EEFC4791C297A /* DriverKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6F3D48912951487DAE2317D8 /* DriverKit.framework */; };
 /* End PBXBuildFile section */
 
@@ -45,9 +47,11 @@
 		1E1BF82E961AD373656F9C46 /* XeneonTouchApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = XeneonTouchApp.entitlements; sourceTree = "<group>"; };
 		3D762A07282B8EFA58607156 /* XeneonTouch.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = XeneonTouch.entitlements; sourceTree = "<group>"; };
 		42508548B40A446BFE5FEC09 /* HIDDriverKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = HIDDriverKit.framework; path = System/Library/Frameworks/HIDDriverKit.framework; sourceTree = SDKROOT; };
+		4DAF836018D2BB044BD68551 /* XeneonTouchMT.iig */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.iig; path = XeneonTouchMT.iig; sourceTree = "<group>"; };
 		586CAA6DCEBEBFF24D169A4E /* XeneonTouch.iig */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.iig; path = XeneonTouch.iig; sourceTree = "<group>"; };
 		6AAFD1F05D51B4D44A55545B /* XeneonTouchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XeneonTouchApp.swift; sourceTree = "<group>"; };
 		6F3D48912951487DAE2317D8 /* DriverKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = DriverKit.framework; path = System/Library/Frameworks/DriverKit.framework; sourceTree = SDKROOT; };
+		7157ADB51447668350990207 /* XeneonTouchMT.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = XeneonTouchMT.cpp; sourceTree = "<group>"; };
 		C24798D2B64F170FCE30783C /* XeneonTouch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = XeneonTouch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		CB6BCFC192014F420E98C96E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -109,6 +113,8 @@
 				182B5C7751864DDB68C2209C /* XeneonTouch.cpp */,
 				3D762A07282B8EFA58607156 /* XeneonTouch.entitlements */,
 				586CAA6DCEBEBFF24D169A4E /* XeneonTouch.iig */,
+				7157ADB51447668350990207 /* XeneonTouchMT.cpp */,
+				4DAF836018D2BB044BD68551 /* XeneonTouchMT.iig */,
 			);
 			path = Driver;
 			sourceTree = "<group>";
@@ -207,6 +213,8 @@
 			files = (
 				0C9868C0DE5C87CB68304F45 /* XeneonTouch.cpp in Sources */,
 				628FE8E8EFBDF715B9E160AD /* XeneonTouch.iig in Sources */,
+				73F562A429985911A50EF35B /* XeneonTouchMT.cpp in Sources */,
+				8E73AF83E2A362628B5ADC23 /* XeneonTouchMT.iig in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
