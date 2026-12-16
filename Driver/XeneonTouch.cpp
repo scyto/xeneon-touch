@@ -69,8 +69,8 @@ kern_return_t IMPL(XeneonTouch, Start)
     props->setObject("DisplayIntegrated", kOSBooleanTrue);
     // Real active area of the panel (the controller reports 217 x 91 mm).
     OSDictionary *surface = OSDictionary::withCapacity(2);
-    setNumber(surface, "Width", (uint64_t)350 << 16);   // measured by Alex: 350 x 105 mm
-    setNumber(surface, "Height", (uint64_t)105 << 16);
+    setNumber(surface, "Width", (uint64_t)350 << 16);   // measured by Alex: 350 x 100 mm
+    setNumber(surface, "Height", (uint64_t)100 << 16);
     props->setObject(kIOHIDSurfaceDimensionsKey, surface);
     surface->release();
     setNumber(props, "PrimaryUsagePage", kHIDPage_Digitizer);
