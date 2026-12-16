@@ -46,6 +46,11 @@ static IOUSBDeviceInterface **openIf(io_service_t svc)
 
 static void sequence(void)
 {
+    if (getenv("STR255")) {
+        UInt8 sb[256];
+        req(0x80, 0x06, 0x0300, 0x0000, 255, sb, "GET_STRING 0 len255");
+        for (UInt16 i = 1; i <= 3; i++) { char w[32]; snprintf(w, sizeof w, "GET_STRING %u len255", i); req(0x80, 0x06, 0x0300 | i, 0x0409, 255, sb, w); }
+    }
     UInt8 buf[256] = {0};
     for (UInt16 i = 0; i < 3; i++) {
         char w[32]; snprintf(w, sizeof w, "SET_IDLE iface %u", i);
@@ -62,6 +67,18 @@ static void sequence(void)
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
+    if (argc > 1 && !strcmp(argv[1], "reset")) {
+        // bus reset without re-enumeration (no string reads), then configure ourselves and switch
+        io_service_t s = findDev(); dev = s ? openIf(s) : NULL;
+        if (!dev) { printf("not found\n"); return 1; }
+        IOReturn o = (*dev)->USBDeviceOpenSeize(dev);
+        printf("open 0x%08x\n", o);
+        printf("reset 0x%08x\n", (*dev)->ResetDevice(dev));
+        printf("set config 0x%08x\n", (*dev)->SetConfiguration(dev, 1));
+        sequence();
+        if (o == kIOReturnSuccess) (*dev)->USBDeviceClose(dev);
+        return 0;
+    }
     if (argc > 2 && !strcmp(argv[1], "burst")) {
         // burst <seconds> [mode]: SET input mode every 5 ms, print GET 0x0A periodically
         int secs = atoi(argv[2]); UInt8 modeVal = argc > 3 ? (UInt8)atoi(argv[3]) : 2;
