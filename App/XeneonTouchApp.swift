@@ -28,9 +28,55 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
     }
 }
 
+// Display override that makes macOS treat 2560x720 as the Xeneon Edge's native and default mode
+// (the Edge's USB-C EDID claims 1920x1080). Same keys BetterDisplay writes.
+enum DisplayFix {
+    static let dir = "/Library/Displays/Contents/Resources/Overrides/DisplayVendorID-e58"
+    static let path = dir + "/DisplayProductID-ed00"
+
+    static var installed: Bool { FileManager.default.fileExists(atPath: path) }
+
+    static func plistData() throws -> Data {
+        func be32(_ v: [UInt32]) -> Data { Data(v.flatMap { withUnsafeBytes(of: $0.bigEndian, Array.init) }) }
+        let dict: [String: Any] = [
+            "DisplayVendorID": 0x0E58,
+            "DisplayProductID": 0xED00,
+            "DisplayIsTV": false,
+            "DisplayPixelDimensions": be32([2560, 720]),
+            "default-resolution": be32([2560, 720, 60]),
+        ]
+        return try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
+    }
+
+    // Runs a shell command as root after the standard macOS admin password prompt.
+    static func runAsAdmin(_ cmd: String) -> String? {
+        let escaped = cmd.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        var err: NSDictionary?
+        NSAppleScript(source: "do shell script \"\(escaped)\" with administrator privileges")?.executeAndReturnError(&err)
+        return err.map { ($0[NSAppleScript.errorMessage] as? String) ?? "failed" }
+    }
+
+    static func install() -> String {
+        do {
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("xeneon-override.plist")
+            try plistData().write(to: tmp)
+            if let e = runAsAdmin("mkdir -p '\(dir)' && cp '\(tmp.path)' '\(path)' && chown root:wheel '\(path)' && chmod 644 '\(path)'") {
+                return "Display fix failed: \(e)"
+            }
+            return "Display fix installed. Unplug and replug the Xeneon (or restart), then pick 2560 x 720 in Displays."
+        } catch { return "Display fix failed: \(error.localizedDescription)" }
+    }
+
+    static func remove() -> String {
+        if let e = runAsAdmin("rm -f '\(path)'") { return "Remove failed: \(e)" }
+        return "Display fix removed. Unplug and replug the Xeneon (or restart)."
+    }
+}
+
 @main
 struct XeneonTouchApp: App {
     @StateObject private var installer = Installer()
+    @State private var displayStatus = DisplayFix.installed ? "Display fix is installed." : "Display fix is not installed."
     var body: some Scene {
         WindowGroup("Xeneon Touch") {
             VStack(alignment: .leading, spacing: 12) {
@@ -38,6 +84,12 @@ struct XeneonTouchApp: App {
                 HStack {
                     Button("Install driver") { installer.activate() }
                     Button("Remove driver") { installer.deactivate() }
+                }
+                Text("Xeneon Edge resolution fix (USB-C)").font(.headline).padding(.top, 8)
+                Text(displayStatus).font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Button("Install display fix") { displayStatus = DisplayFix.install() }
+                    Button("Remove display fix") { displayStatus = DisplayFix.remove() }
                 }
                 Text(installer.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             }
