@@ -74,6 +74,7 @@ kern_return_t IMPL(XeneonTouchMT, Start)
 
     OSDictionary *props = OSDictionary::withCapacity(8);
     OSDictionary *mine = nullptr;
+    bool skipSwitch = false;
     if (CopyProperties(&mine) == kIOReturnSuccess && mine) {
         OSObject *uuid = mine->getObject("XeneonDisplayUUID");
         if (uuid) props->setObject("displayUUID", uuid);
@@ -81,6 +82,7 @@ kern_return_t IMPL(XeneonTouchMT, Start)
         OSNumber *sy = OSDynamicCast(OSNumber, mine->getObject("XeneonScaleYPermille"));
         if (sx) ivars->scaleX = sx->unsigned32BitValue();
         if (sy) ivars->scaleY = sy->unsigned32BitValue();
+        skipSwitch = mine->getObject("XeneonSkipModeSwitch") == kOSBooleanTrue;
         mine->release();
     }
     props->setObject(kIOHIDEventDriverHandlesReport, kOSBooleanTrue);
@@ -96,7 +98,7 @@ kern_return_t IMPL(XeneonTouchMT, Start)
 
     // Same sequence Windows uses (captured 2026-12-16): read Contact Count Maximum
     // (feature 0x0A), then set Input Mode = 2 (multi-touch), Device Index 0, twice.
-    if (ivars->interface) {
+    if (ivars->interface && !skipSwitch) {
         uint8_t cmax[2] = {};
         kern_return_t g = featureReport(ivars->interface, false, 0x0A, nullptr, 0, cmax, sizeof(cmax));
         static const uint8_t mode[3] = {0x21, 0x02, 0x00};

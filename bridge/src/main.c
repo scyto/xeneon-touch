@@ -1,0 +1,223 @@
+// Xeneon Touch Bridge: RP2350 firmware that sits between the Xeneon Edge touch controller (27C0:0859)
+// and a Mac. Core 1 runs a TinyUSB host on the PIO-USB USB-A port and enumerates the controller without
+// reading string descriptors, which makes it send 10-finger reports (0x0D). Core 0 runs a TinyUSB device on
+// the native USB-C port that presents the same digitizer descriptor to the Mac and forwards each report.
+// A CDC serial port on the device side carries a log.
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "hardware/clocks.h"
+#include "pico/multicore.h"
+#include "pico/stdlib.h"
+#include "pico/util/queue.h"
+#include "pio_usb.h"
+#include "tusb.h"
+#include "xeneon_desc.h"
+
+#ifndef BRIDGE_HOST_DP_PIN
+#define BRIDGE_HOST_DP_PIN 12 // Waveshare RP2350-USB-A: USB-A D+ = GPIO12, D- = GPIO13
+#endif
+
+#define DIGITIZER_REPORT_ID 0x0D
+#define CONTACT_MAX_ID 0x0A
+#define INPUT_MODE_ID 0x21
+
+typedef struct {
+    uint8_t len;
+    uint8_t data[63];
+} report_msg_t;
+
+typedef struct {
+    char text[96];
+} log_msg_t;
+
+static queue_t report_q, log_q;
+
+static void blog(const char *fmt, ...)
+{
+    log_msg_t m;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(m.text, sizeof m.text, fmt, ap);
+    va_end(ap);
+    queue_try_add(&log_q, &m);
+}
+
+//--------------------------------------------------------------------+
+// Host side (core 1)
+//--------------------------------------------------------------------+
+
+static uint8_t dig_addr, dig_idx = 0xff;
+static uint8_t contact_max = 15;
+static uint8_t feat_buf[8];
+static uint8_t mode_buf[3] = {INPUT_MODE_ID, 0x02, 0x00};
+static int mode_sets;
+static absolute_time_t second_set_at;
+static bool second_set_pending;
+static volatile uint32_t count_0d, count_other, count_forwarded, count_dropped;
+
+static void core1_main(void)
+{
+    sleep_ms(10);
+    pio_usb_configuration_t cfg = PIO_USB_DEFAULT_CONFIG;
+    cfg.pin_dp = BRIDGE_HOST_DP_PIN;
+    tuh_configure(BOARD_TUH_RHPORT, TUH_CFGID_RPI_PIO_USB_CONFIGURATION, &cfg);
+    tuh_init(BOARD_TUH_RHPORT);
+
+    while (true) {
+        tuh_task();
+        if (second_set_pending && time_reached(second_set_at)) {
+            second_set_pending = false;
+            tuh_hid_set_report(dig_addr, dig_idx, INPUT_MODE_ID, HID_REPORT_TYPE_FEATURE, mode_buf, sizeof mode_buf);
+        }
+    }
+}
+
+void tuh_mount_cb(uint8_t daddr)
+{
+    uint16_t vid = 0, pid = 0;
+    tuh_vid_pid_get(daddr, &vid, &pid);
+    blog("device %u mounted %04x:%04x\r\n", daddr, vid, pid);
+}
+
+void tuh_umount_cb(uint8_t daddr)
+{
+    blog("device %u unmounted\r\n", daddr);
+    if (daddr == dig_addr) dig_idx = 0xff;
+}
+
+void tuh_hid_mount_cb(uint8_t daddr, uint8_t idx, const uint8_t *desc, uint16_t len)
+{
+    tuh_itf_info_t info;
+    uint8_t itf = tuh_hid_itf_get_info(daddr, idx, &info) ? info.desc.bInterfaceNumber : 0xff;
+    blog("hid idx %u itf %u report desc %u bytes\r\n", idx, itf, len);
+
+    if (len == XENEON_DIGITIZER_DESC_LEN) {
+        bool same = memcmp(desc, xeneon_digitizer_desc, len) == 0;
+        blog("digitizer found, descriptor %s\r\n", same ? "matches" : "DIFFERS");
+        dig_addr = daddr;
+        dig_idx = idx;
+        mode_sets = 0;
+        // Windows' sequence: GET feature 0x0A (contact count max), SET feature 0x21 = 21 02 00 twice, 7 ms apart.
+        if (!tuh_hid_get_report(daddr, idx, CONTACT_MAX_ID, HID_REPORT_TYPE_FEATURE, feat_buf, 2))
+            blog("get 0x0A failed to queue\r\n");
+    }
+    if (!tuh_hid_receive_report(daddr, idx)) blog("receive idx %u failed\r\n", idx);
+}
+
+void tuh_hid_umount_cb(uint8_t daddr, uint8_t idx)
+{
+    blog("hid idx %u unmounted\r\n", idx);
+    if (daddr == dig_addr && idx == dig_idx) dig_idx = 0xff;
+}
+
+void tuh_hid_get_report_complete_cb(uint8_t daddr, uint8_t idx, uint8_t report_id, uint8_t report_type, uint16_t len)
+{
+    (void)report_type;
+    blog("get feature 0x%02x: len %u data %02x %02x\r\n", report_id, len, feat_buf[0], feat_buf[1]);
+    if (report_id == CONTACT_MAX_ID) {
+        if (len >= 2 && feat_buf[0] == CONTACT_MAX_ID) contact_max = feat_buf[1];
+        tuh_hid_set_report(daddr, idx, INPUT_MODE_ID, HID_REPORT_TYPE_FEATURE, mode_buf, sizeof mode_buf);
+    }
+}
+
+void tuh_hid_set_report_complete_cb(uint8_t daddr, uint8_t idx, uint8_t report_id, uint8_t report_type, uint16_t len)
+{
+    (void)daddr; (void)idx; (void)report_type;
+    blog("set feature 0x%02x: len %u\r\n", report_id, len);
+    if (report_id == INPUT_MODE_ID && ++mode_sets == 1) {
+        second_set_at = make_timeout_time_ms(7);
+        second_set_pending = true;
+    }
+}
+
+void tuh_hid_report_received_cb(uint8_t daddr, uint8_t idx, const uint8_t *report, uint16_t len)
+{
+    if (len > 0 && report[0] == DIGITIZER_REPORT_ID && idx == dig_idx) {
+        if (count_0d++ < 3) blog("first 0x0D reports arriving (%u bytes, %u contacts)\r\n", len, report[len - 1]);
+        report_msg_t m = {.len = (uint8_t)(len > sizeof m.data ? sizeof m.data : len)};
+        memcpy(m.data, report, m.len);
+        if (!queue_try_add(&report_q, &m)) count_dropped++;
+    } else {
+        if (count_other++ < 3) blog("other report: idx %u id 0x%02x len %u\r\n", idx, len ? report[0] : 0, len);
+    }
+    tuh_hid_receive_report(daddr, idx);
+}
+
+void tuh_hid_report_failed_cb(uint8_t daddr, uint8_t idx, xfer_result_t result)
+{
+    blog("report failed idx %u result %d\r\n", idx, result);
+    (void)daddr;
+}
+
+//--------------------------------------------------------------------+
+// Device side (core 0)
+//--------------------------------------------------------------------+
+
+uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_t report_type, uint8_t *buffer,
+                               uint16_t reqlen)
+{
+    (void)instance;
+    if (report_type == HID_REPORT_TYPE_FEATURE && report_id == CONTACT_MAX_ID && reqlen >= 1) {
+        buffer[0] = contact_max;
+        return 1;
+    }
+    if (report_type == HID_REPORT_TYPE_FEATURE && report_id == INPUT_MODE_ID && reqlen >= 2) {
+        buffer[0] = 0x02;
+        buffer[1] = 0x00;
+        return 2;
+    }
+    return 0;
+}
+
+void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_t report_type, const uint8_t *buffer,
+                           uint16_t bufsize)
+{
+    (void)instance; (void)buffer;
+    blog("mac set report type %u id 0x%02x len %u (ignored)\r\n", report_type, report_id, bufsize);
+}
+
+int main(void)
+{
+    // PIO-USB needs a system clock that is a multiple of 12 MHz.
+    set_sys_clock_khz(120000, true);
+
+    queue_init(&report_q, sizeof(report_msg_t), 32);
+    queue_init(&log_q, sizeof(log_msg_t), 32);
+
+    multicore_reset_core1();
+    multicore_launch_core1(core1_main);
+
+    tud_init(BOARD_TUD_RHPORT);
+
+    report_msg_t pending;
+    bool have_pending = false;
+    absolute_time_t next_status = make_timeout_time_ms(5000);
+
+    while (true) {
+        tud_task();
+
+        if (!have_pending) have_pending = queue_try_remove(&report_q, &pending);
+        if (have_pending && tud_mounted() && tud_hid_ready()) {
+            // TinyUSB prepends the report ID itself.
+            if (tud_hid_report(pending.data[0], pending.data + 1, (uint16_t)(pending.len - 1))) count_forwarded++;
+            have_pending = false;
+        } else if (have_pending && !tud_mounted()) {
+            have_pending = false;
+        }
+
+        log_msg_t m;
+        while (tud_cdc_connected() && tud_cdc_write_available() >= sizeof m.text && queue_try_remove(&log_q, &m))
+            tud_cdc_write_str(m.text);
+
+        if (time_reached(next_status)) {
+            next_status = make_timeout_time_ms(5000);
+            blog("status: digitizer %s, 0x0D %lu, other %lu, forwarded %lu, dropped %lu\r\n",
+                 dig_idx != 0xff ? "up" : "down", (unsigned long)count_0d, (unsigned long)count_other,
+                 (unsigned long)count_forwarded, (unsigned long)count_dropped);
+        }
+        tud_cdc_write_flush();
+    }
+}

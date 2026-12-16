@@ -4,3 +4,4 @@ DerivedData/
 tools/calibrate
 tools/hidwatch
 tools/usbctl
+bridge/build/

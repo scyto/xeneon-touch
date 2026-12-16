@@ -1,0 +1,20 @@
+diff --git a/src/host/usbh.c b/src/host/usbh.c
+index 253ca92..201afa5 100644
+--- a/src/host/usbh.c
++++ b/src/host/usbh.c
+@@ -2389,8 +2389,15 @@ static void process_enumeration(tuh_xfer_t *xfer) {
+       memcpy(&dev->desc_device, (const uint8_t*) desc_device + offsetof(tusb_desc_device_t, bcdUSB), sizeof(desc_device_noheader_t));
+ 
+       tuh_enum_descriptor_device_cb(daddr, desc_device); // callback
++#if defined(CFG_TUH_ENUM_SKIP_STRINGS) && CFG_TUH_ENUM_SKIP_STRINGS
++      // Some devices (WCH 27C0:0859 touch controller) withhold features if strings are read
++      // length-first before SET_CONFIGURATION (tinyusb issue 4346). Skip string reads entirely.
++      is_enum_failed = !tuh_descriptor_get_configuration(daddr, 0, _usbh_epbuf.ctrl, 9,
++                                                         process_enumeration, enum_ud(ENUM_GET_FULL_CONFIG_DESC));
++#else
+       is_enum_failed = !tuh_descriptor_get_string_langid(daddr, _usbh_epbuf.ctrl, 2,
+                                                          process_enumeration, enum_ud(ENUM_GET_STRING_LANGUAGE_ID));
++#endif
+       break;
+     }
+ 
