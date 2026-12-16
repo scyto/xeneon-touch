@@ -2,76 +2,125 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleDevelopmentRegion</key><string>en</string>
-	<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
-	<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-	<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
-	<key>CFBundlePackageType</key><string>DEXT</string>
-	<key>CFBundleShortVersionString</key><string>0.1</string>
-	<key>CFBundleVersion</key><string>9</string>
-	<key>OSBundleUsageDescription</key><string>Makes the Corsair Xeneon Edge touchscreen work as a touch display.</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>DEXT</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1</string>
+	<key>CFBundleVersion</key>
+	<string>10</string>
 	<key>IOKitPersonalities</key>
 	<dict>
 		<key>XeneonTouch</key>
 		<dict>
-			<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-			<key>CFBundleIdentifierKernel</key><string>com.apple.iokit.IOHIDFamily</string>
-			<key>IOClass</key><string>AppleUserHIDEventService</string>
-			<key>IOProviderClass</key><string>IOHIDInterface</string>
-			<key>IOUserClass</key><string>XeneonTouch</string>
-			<key>IOUserServerName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-			<key>IOProbeScore</key><integer>1000</integer>
-			<!-- the controller's mouse-mode interface: the only one that sends reports -->
-			<key>VendorID</key><integer>10176</integer>
-			<key>ProductID</key><integer>2137</integer>
-			<key>PrimaryUsagePage</key><integer>1</integer>
-			<key>PrimaryUsage</key><integer>2</integer>
-			<!-- CGDisplayCreateUUIDFromDisplayID for the Xeneon Edge on Alex's Mac Studio -->
-			<key>XeneonScaleXPermille</key><integer>1000</integer>
-			<key>XeneonScaleYPermille</key><integer>1000</integer>
-			<!-- gesture test: send each finger as two contacts. Mode 0 = mirror through centre (pinch), 1 = parallel +0.08 x (two-finger drag/scroll) -->
-			<key>XeneonFakeTwoFinger</key><true/>
-			<key>XeneonFakeTwoFingerMode</key><integer>0</integer>
-			<key>XeneonDisplayUUID</key><string>99D50A0F-073B-4CA9-9876-C4090C5208EA</string>
-		</dict>
-		<key>XeneonTouchMT</key>
-		<dict>
-			<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-			<key>CFBundleIdentifierKernel</key><string>com.apple.iokit.IOHIDFamily</string>
-			<key>IOClass</key><string>AppleUserHIDEventService</string>
-			<key>IOProviderClass</key><string>IOHIDInterface</string>
-			<key>IOUserClass</key><string>XeneonTouchMT</string>
-			<key>IOUserServerName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-			<key>IOProbeScore</key><integer>1000</integer>
-			<!-- the controller's digitizer interface: multi-touch once Input Mode is set -->
-			<key>VendorID</key><integer>10176</integer>
-			<key>ProductID</key><integer>2137</integer>
-			<key>PrimaryUsagePage</key><integer>13</integer>
-			<key>PrimaryUsage</key><integer>4</integer>
-			<key>XeneonScaleXPermille</key><integer>1000</integer>
-			<key>XeneonScaleYPermille</key><integer>1000</integer>
-			<key>XeneonDisplayUUID</key><string>99D50A0F-073B-4CA9-9876-C4090C5208EA</string>
+			<key>CFBundleIdentifier</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleIdentifierKernel</key>
+			<string>com.apple.iokit.IOHIDFamily</string>
+			<key>IOClass</key>
+			<string>AppleUserHIDEventService</string>
+			<key>IOProbeScore</key>
+			<integer>1000</integer>
+			<key>IOProviderClass</key>
+			<string>IOHIDInterface</string>
+			<key>IOUserClass</key>
+			<string>XeneonTouch</string>
+			<key>IOUserServerName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>PrimaryUsage</key>
+			<integer>2</integer>
+			<key>PrimaryUsagePage</key>
+			<integer>1</integer>
+			<key>ProductID</key>
+			<integer>2137</integer>
+			<key>VendorID</key>
+			<integer>10176</integer>
+			<key>XeneonDisplayUUID</key>
+			<string>99D50A0F-073B-4CA9-9876-C4090C5208EA</string>
+			<key>XeneonFakeTwoFinger</key>
+			<false/>
+			<key>XeneonFakeTwoFingerMode</key>
+			<integer>0</integer>
+			<key>XeneonScaleXPermille</key>
+			<integer>1000</integer>
+			<key>XeneonScaleYPermille</key>
+			<integer>1000</integer>
 		</dict>
 		<key>XeneonTouchBridge</key>
 		<dict>
-			<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-			<key>CFBundleIdentifierKernel</key><string>com.apple.iokit.IOHIDFamily</string>
-			<key>IOClass</key><string>AppleUserHIDEventService</string>
-			<key>IOProviderClass</key><string>IOHIDInterface</string>
-			<key>IOUserClass</key><string>XeneonTouchMT</string>
-			<key>IOUserServerName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-			<key>IOProbeScore</key><integer>1000</integer>
-			<!-- the Pico bridge (CAFE:4E58), which already switched the controller to multi-touch -->
-			<key>VendorID</key><integer>51966</integer>
-			<key>ProductID</key><integer>20056</integer>
-			<key>PrimaryUsagePage</key><integer>13</integer>
-			<key>PrimaryUsage</key><integer>4</integer>
-			<key>XeneonScaleXPermille</key><integer>1000</integer>
-			<key>XeneonScaleYPermille</key><integer>1000</integer>
-			<key>XeneonSkipModeSwitch</key><true/>
-			<key>XeneonDisplayUUID</key><string>99D50A0F-073B-4CA9-9876-C4090C5208EA</string>
+			<key>CFBundleIdentifier</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleIdentifierKernel</key>
+			<string>com.apple.iokit.IOHIDFamily</string>
+			<key>IOClass</key>
+			<string>AppleUserHIDEventService</string>
+			<key>IOProbeScore</key>
+			<integer>1000</integer>
+			<key>IOProviderClass</key>
+			<string>IOHIDInterface</string>
+			<key>IOUserClass</key>
+			<string>XeneonTouchMT</string>
+			<key>IOUserServerName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>PrimaryUsage</key>
+			<integer>4</integer>
+			<key>PrimaryUsagePage</key>
+			<integer>13</integer>
+			<key>ProductID</key>
+			<integer>20056</integer>
+			<key>VendorID</key>
+			<integer>51966</integer>
+			<key>XeneonDisplayUUID</key>
+			<string>99D50A0F-073B-4CA9-9876-C4090C5208EA</string>
+			<key>XeneonScaleXPermille</key>
+			<integer>1000</integer>
+			<key>XeneonScaleYPermille</key>
+			<integer>1000</integer>
+			<key>XeneonSkipModeSwitch</key>
+			<true/>
+		</dict>
+		<key>XeneonTouchMT</key>
+		<dict>
+			<key>CFBundleIdentifier</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleIdentifierKernel</key>
+			<string>com.apple.iokit.IOHIDFamily</string>
+			<key>IOClass</key>
+			<string>AppleUserHIDEventService</string>
+			<key>IOProbeScore</key>
+			<integer>1000</integer>
+			<key>IOProviderClass</key>
+			<string>IOHIDInterface</string>
+			<key>IOUserClass</key>
+			<string>XeneonTouchMT</string>
+			<key>IOUserServerName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>PrimaryUsage</key>
+			<integer>4</integer>
+			<key>PrimaryUsagePage</key>
+			<integer>13</integer>
+			<key>ProductID</key>
+			<integer>2137</integer>
+			<key>VendorID</key>
+			<integer>10176</integer>
+			<key>XeneonDisplayUUID</key>
+			<string>99D50A0F-073B-4CA9-9876-C4090C5208EA</string>
+			<key>XeneonScaleXPermille</key>
+			<integer>1000</integer>
+			<key>XeneonScaleYPermille</key>
+			<integer>1000</integer>
 		</dict>
 	</dict>
+	<key>OSBundleUsageDescription</key>
+	<string>Makes the Corsair Xeneon Edge touchscreen work as a touch display.</string>
 </dict>
 </plist>
