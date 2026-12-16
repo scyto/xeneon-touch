@@ -19,6 +19,11 @@ struct XeneonTouch_IVars {
     uint32_t moves;
     uint32_t scaleX;   // per-mille
     uint32_t scaleY;
+    // Gesture test: fake a second contact from the one real finger.
+    bool fakeTwo;      // XeneonFakeTwoFinger
+    uint32_t fakeMode; // XeneonFakeTwoFingerMode: 0 = mirror (pinch), 1 = parallel (scroll)
+    IOFixed lastX2;
+    IOFixed lastY2;
 };
 
 bool XeneonTouch::init()
@@ -63,6 +68,11 @@ kern_return_t IMPL(XeneonTouch, Start)
         OSNumber *sy = OSDynamicCast(OSNumber, mine->getObject("XeneonScaleYPermille"));
         ivars->scaleX = sx ? sx->unsigned32BitValue() : 1000;
         ivars->scaleY = sy ? sy->unsigned32BitValue() : 1000;
+        // Gesture test mode: each real contact is sent as two contacts.
+        OSBoolean *ft = OSDynamicCast(OSBoolean, mine->getObject("XeneonFakeTwoFinger"));
+        ivars->fakeTwo = (ft == kOSBooleanTrue);
+        OSNumber *fm = OSDynamicCast(OSNumber, mine->getObject("XeneonFakeTwoFingerMode"));
+        ivars->fakeMode = fm ? fm->unsigned32BitValue() : 0;
         mine->release();
     }
     props->setObject(kIOHIDEventDriverHandlesReport, kOSBooleanTrue);
@@ -87,6 +97,8 @@ kern_return_t IMPL(XeneonTouch, Start)
     ret = SetProperties(props);
     props->release();
     LOG("SetProperties 0x%x", ret);
+    if (ivars->fakeTwo)
+        LOG("fake two-finger mode ON (%{public}s)", ivars->fakeMode == 1 ? "parallel: B = x+0.08, same y" : "mirror: B = 1-x, 1-y");
 
     RegisterService();
     LOG("started");
@@ -109,11 +121,27 @@ void XeneonTouch::handleReport(uint64_t timestamp, uint8_t *report, uint32_t rep
     uint32_t ry = report[4] | (report[5] << 8);
     if (rx > kMaxX) rx = kMaxX;
     if (ry > kMaxY) ry = kMaxY;
-    IOFixed x = (IOFixed)(((uint64_t)rx << 16) * ivars->scaleX / 1000 / kMaxX);
-    IOFixed y = (IOFixed)(((uint64_t)ry << 16) * ivars->scaleY / 1000 / kMaxY);
+    // Normalised 0..1 (IOFixed) before the per-mille scale.
+    uint64_t nx = ((uint64_t)rx << 16) / kMaxX;
+    uint64_t ny = ((uint64_t)ry << 16) / kMaxY;
+    IOFixed x = (IOFixed)(nx * ivars->scaleX / 1000);
+    IOFixed y = (IOFixed)(ny * ivars->scaleY / 1000);
+
+    // Gesture test: contact B, derived in normalised space, then scaled.
+    uint64_t nx2, ny2;
+    if (ivars->fakeMode == 1) {
+        nx2 = nx + 5243;                  // + 0.08
+        if (nx2 > 65536) nx2 = 65536;
+        ny2 = ny;
+    } else {
+        nx2 = 65536 - nx;                 // mirrored through the centre
+        ny2 = 65536 - ny;
+    }
+    IOFixed x2 = (IOFixed)(nx2 * ivars->scaleX / 1000);
+    IOFixed y2 = (IOFixed)(ny2 * ivars->scaleY / 1000);
 
     // On lift the controller may report 0,0; keep the last position.
-    if (!down) { x = ivars->lastX; y = ivars->lastY; }
+    if (!down) { x = ivars->lastX; y = ivars->lastY; x2 = ivars->lastX2; y2 = ivars->lastY2; }
 
     IOHIDDigitizerTouchData touch = {};
     touch.identifier = 1;
@@ -130,9 +158,20 @@ void XeneonTouch::handleReport(uint64_t timestamp, uint8_t *report, uint32_t rep
     if (touch.touchChanged || (++ivars->moves % 25) == 0)
         LOG("%{public}s raw=%u,%u norm=%u,%u (1/65536)", touch.touchChanged ? (down ? "down" : "up") : "move",
             rx, ry, (unsigned)x, (unsigned)y);
-    dispatchDigitizerTouchEvent(timestamp, &touch, 1);
+    if (ivars->fakeTwo) {
+        IOHIDDigitizerTouchData touches[2] = { touch, touch };
+        touches[1].identifier = 2;
+        touches[1].x = x2;
+        touches[1].y = y2;
+        touches[1].positionChanged = (x2 != ivars->lastX2 || y2 != ivars->lastY2);
+        dispatchDigitizerTouchEvent(timestamp, touches, 2);
+    } else {
+        dispatchDigitizerTouchEvent(timestamp, &touch, 1);
+    }
 
     ivars->down = down;
     ivars->lastX = x;
     ivars->lastY = y;
+    ivars->lastX2 = x2;
+    ivars->lastY2 = y2;
 }
