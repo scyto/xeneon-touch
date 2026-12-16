@@ -9,7 +9,7 @@
 	<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key><string>DEXT</string>
 	<key>CFBundleShortVersionString</key><string>0.1</string>
-	<key>CFBundleVersion</key><string>3</string>
+	<key>CFBundleVersion</key><string>4</string>
 	<key>OSBundleUsageDescription</key><string>Makes the Corsair Xeneon Edge touchscreen work as a touch display.</string>
 	<key>IOKitPersonalities</key>
 	<dict>

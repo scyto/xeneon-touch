@@ -55,6 +55,15 @@ kern_return_t IMPL(XeneonTouch, Start)
     }
     props->setObject(kIOHIDEventDriverHandlesReport, kOSBooleanTrue);
     props->setObject("DisplayIntegrated", kOSBooleanTrue);
+    // WindowServer maps touches through the touch surface's physical size and
+    // the display's physical size from its EDID. The Xeneon's EDID claims
+    // 340 x 201 mm (the real panel is about 344 x 97 mm), so give the touch
+    // surface the same size as the EDID to make touches land 1:1.
+    OSDictionary *surface = OSDictionary::withCapacity(2);
+    setNumber(surface, "Width", (uint64_t)(340.44 * 65536));
+    setNumber(surface, "Height", (uint64_t)(200.97 * 65536));
+    props->setObject(kIOHIDSurfaceDimensionsKey, surface);
+    surface->release();
     setNumber(props, "PrimaryUsagePage", kHIDPage_Digitizer);
     setNumber(props, "PrimaryUsage", kHIDUsage_Dig_TouchScreen);
 
