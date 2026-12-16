@@ -16,6 +16,7 @@ struct XeneonTouch_IVars {
     bool down;
     IOFixed lastX;
     IOFixed lastY;
+    uint32_t moves;
 };
 
 bool XeneonTouch::init()
@@ -108,6 +109,9 @@ void XeneonTouch::handleReport(uint64_t timestamp, uint8_t *report, uint32_t rep
     touch.positionChanged = (x != ivars->lastX || y != ivars->lastY);
 
     if (!touch.touchChanged && !touch.positionChanged) return;
+    if (touch.touchChanged || (++ivars->moves % 25) == 0)
+        LOG("%{public}s raw=%u,%u norm=%u,%u (1/65536)", touch.touchChanged ? (down ? "down" : "up") : "move",
+            rx, ry, (unsigned)x, (unsigned)y);
     dispatchDigitizerTouchEvent(timestamp, &touch, 1);
 
     ivars->down = down;
