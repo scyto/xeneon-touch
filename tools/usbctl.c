@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <time.h>
+#include <stdlib.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/usb/IOUSBLib.h>
 #include <IOKit/IOCFPlugIn.h>
@@ -61,6 +62,21 @@ static void sequence(void)
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
+    if (argc > 2 && !strcmp(argv[1], "burst")) {
+        // burst <seconds> [mode]: SET input mode every 5 ms, print GET 0x0A periodically
+        int secs = atoi(argv[2]); UInt8 modeVal = argc > 3 ? (UInt8)atoi(argv[3]) : 2;
+        io_service_t s = findDev(); dev = s ? openIf(s) : NULL;
+        if (!dev) { printf("not found\n"); return 1; }
+        UInt8 mode[3] = {0x21, modeVal, 0x00};
+        int ok = 0, fail = 0;
+        for (int i = 0; i < secs * 200; i++) {
+            IOUSBDevRequest q = { 0x21, 0x09, 0x0321, 0, 3, mode, 0 };
+            if ((*dev)->DeviceRequest(dev, &q) == kIOReturnSuccess) ok++; else fail++;
+            usleep(5000);
+        }
+        printf("burst mode %u: %d ok, %d failed\n", modeVal, ok, fail);
+        return 0;
+    }
     if (argc > 1 && !strcmp(argv[1], "watch")) {
         uint64_t lastId = 0; int present = 0;
         { io_service_t n = findDev(); if (n) { IORegistryEntryGetRegistryEntryID(n, &lastId); present = 1; IOObjectRelease(n); } }
