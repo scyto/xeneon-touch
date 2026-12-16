@@ -9,7 +9,7 @@
 	<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key><string>DEXT</string>
 	<key>CFBundleShortVersionString</key><string>0.1</string>
-	<key>CFBundleVersion</key><string>6</string>
+	<key>CFBundleVersion</key><string>7</string>
 	<key>OSBundleUsageDescription</key><string>Makes the Corsair Xeneon Edge touchscreen work as a touch display.</string>
 	<key>IOKitPersonalities</key>
 	<dict>
@@ -28,8 +28,8 @@
 			<key>PrimaryUsagePage</key><integer>1</integer>
 			<key>PrimaryUsage</key><integer>2</integer>
 			<!-- CGDisplayCreateUUIDFromDisplayID for the Xeneon Edge on Alex's Mac Studio -->
-			<key>XeneonScaleXPermille</key><integer>1333</integer>
-			<key>XeneonScaleYPermille</key><integer>667</integer>
+			<key>XeneonScaleXPermille</key><integer>1000</integer>
+			<key>XeneonScaleYPermille</key><integer>1000</integer>
 			<key>XeneonDisplayUUID</key><string>99D50A0F-073B-4CA9-9876-C4090C5208EA</string>
 		</dict>
 		<key>XeneonTouchMT</key>
@@ -46,8 +46,8 @@
 			<key>ProductID</key><integer>2137</integer>
 			<key>PrimaryUsagePage</key><integer>13</integer>
 			<key>PrimaryUsage</key><integer>4</integer>
-			<key>XeneonScaleXPermille</key><integer>1333</integer>
-			<key>XeneonScaleYPermille</key><integer>667</integer>
+			<key>XeneonScaleXPermille</key><integer>1000</integer>
+			<key>XeneonScaleYPermille</key><integer>1000</integer>
 			<key>XeneonDisplayUUID</key><string>99D50A0F-073B-4CA9-9876-C4090C5208EA</string>
 		</dict>
 	</dict>
