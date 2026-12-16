@@ -1,0 +1,47 @@
+name: XeneonTouch
+options:
+  bundleIdPrefix: com.alexbal
+  deploymentTarget:
+    macOS: "27.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: 65VYGSX4JJ
+    CODE_SIGN_STYLE: Automatic
+targets:
+  XeneonTouch:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - target: Driver
+        embed: true
+        codeSign: true
+        copy:
+          destination: plugins
+          subpath: ../Library/SystemExtensions
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alexbal.XeneonTouch
+        CODE_SIGN_ENTITLEMENTS: App/XeneonTouchApp.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+  Driver:
+    type: driver-extension
+    platform: macOS
+    sources: [Driver]
+    settings:
+      base:
+        PRODUCT_NAME: com.alexbal.XeneonTouch.Driver
+        PRODUCT_BUNDLE_IDENTIFIER: com.alexbal.XeneonTouch.Driver
+        INFOPLIST_FILE: Driver/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Driver/XeneonTouch.entitlements
+        DRIVERKIT_DEPLOYMENT_TARGET: "25.0"
+        SDKROOT: driverkit
+        SUPPORTED_PLATFORMS: driverkit
+        OTHER_LDFLAGS: "-framework DriverKit -framework HIDDriverKit"
+        INFOPLIST_PREPROCESS: NO
+    dependencies:
+      - sdk: DriverKit.framework
+      - sdk: HIDDriverKit.framework
