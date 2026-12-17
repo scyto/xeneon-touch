@@ -102,11 +102,12 @@ Details, updates and the serial log: [bridge/README.md](bridge/README.md).
 
 ```
 brew install xcodegen
-xcodegen generate
 scripts/build-app.sh build
 ```
 
-The driver needs a paid Apple Developer account you own, with the DriverKit entitlements enabled for development. Bridge firmware: `bridge/build.sh`.
+`build-app.sh` generates the Xcode project from `project.yml`. The driver needs a paid Apple Developer account you own, with the DriverKit entitlements enabled for development. Bridge firmware: `bridge/build.sh`. Tests: `scripts/test.sh`.
+
+USB IDs, report layout and driver selectors live in `Shared/XeneonProtocol.h`, used by the driver, app and firmware. `Driver/Info.plist` repeats the USB IDs for matching; `scripts/check-ids.sh` checks they agree.
 
 ## Versions
 

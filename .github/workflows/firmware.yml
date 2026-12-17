@@ -1,0 +1,26 @@
+name: Firmware
+
+# Builds the bridge firmware. Called by CI, Dev build and Release.
+on:
+  workflow_call:
+
+jobs:
+  build:
+    name: Bridge firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib cmake ninja-build
+      - name: Cache dependencies
+        uses: actions/cache@v4
+        with:
+          path: bridge/.deps
+          key: bridge-deps-${{ hashFiles('bridge/build.sh', 'bridge/patches/**') }}
+      - name: Host tests
+        run: scripts/test.sh c
+      - name: Build
+        run: bridge/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: firmware, path: bridge/build-ci/xeneon_bridge.uf2 }

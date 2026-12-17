@@ -111,7 +111,10 @@ installed copies in `/Library/SystemExtensions`.
 - `XeneonTouchMT`: digitizer interface (bridge, or the direct cable if the controller ever unlocks).
 - `XeneonTouch`: mouse interface on the direct cable. Converts report 7 to single touch.
 - `XeneonConfig` + `XeneonConfigUserClient`: a child service each touch service creates. The app opens it to
-  send the display UUID (selector 0) and touch scale (selector 1). It lives and dies with the device. An earlier
+  send the display UUID (selector 0) and touch scale (selector 1). It lives and dies with the device. If the
+  display UUID changes while a touch service is registered with the old one, selector 0 says so and the app
+  reconnects the device in software, because WindowServer reads `displayUUID` only at registration. An earlier
   design matched it on `IOUserResources`; that instance never terminated, so a replaced driver stayed loaded
   ("terminating for upgrade") and blocked further installs until a restart.
 - All personalities set `IOUserServerOneProcess`, so they share state (`XeneonShared.cpp`).
+- Report parsing and scaling are in `TouchLogic.h`, plain C++ that `tests/` checks on any host.

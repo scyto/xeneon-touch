@@ -10,19 +10,7 @@ on:
 
 jobs:
   firmware:
-    name: Bridge firmware
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
-      - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib cmake ninja-build
-      - name: Build
-        run: bridge/build.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: xeneon_bridge
-          path: bridge/build-ci/xeneon_bridge.uf2
+    uses: ./.github/workflows/firmware.yml
 
   macos:
     name: App and driver (unsigned compile check)
@@ -36,7 +24,14 @@ jobs:
           sudo xcode-select -s "$X"
           xcodebuild -version
           xcodebuild -showsdks | grep -i -E 'driverkit|macos'
+      - name: Generate project
+        run: brew install xcodegen && xcodegen generate
+      - name: Check USB IDs
+        run: scripts/check-ids.sh
+      - name: App logic tests
+        run: scripts/test.sh swift
       - name: Build
         run: |
           xcodebuild -project XeneonTouch.xcodeproj -scheme XeneonTouch -configuration Release \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            SWIFT_TREAT_WARNINGS_AS_ERRORS=YES GCC_TREAT_WARNINGS_AS_ERRORS=YES build
