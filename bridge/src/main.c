@@ -145,7 +145,10 @@ void tuh_hid_mount_cb(uint8_t daddr, uint8_t idx, const uint8_t *desc, uint16_t 
         if (!tuh_hid_get_report(daddr, idx, CONTACT_MAX_ID, HID_REPORT_TYPE_FEATURE, feat_buf, 2))
             blog("get 0x0A failed to queue\r\n");
     }
-    if (!tuh_hid_receive_report(daddr, idx)) blog("receive idx %u failed\r\n", idx);
+    // Only poll the digitizer: the controller's mouse and vendor interfaces and the Corsair HID device
+    // behind the same hub would only add traffic on the PIO bus.
+    if (len == XENEON_DIGITIZER_DESC_LEN && !tuh_hid_receive_report(daddr, idx))
+        blog("receive idx %u failed\r\n", idx);
 }
 
 void tuh_hid_umount_cb(uint8_t daddr, uint8_t idx)
@@ -226,14 +229,19 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_
     blog("mac set report type %u id 0x%02x len %u (ignored)\r\n", report_type, report_id, bufsize);
 }
 
-// Serial commands: 'b' reboots into the UF2 bootloader (no BOOT button needed).
+// Serial command "BOOT" reboots into the UF2 bootloader (no BOOT button needed). A whole word, so stray
+// bytes from something probing the serial port can't trigger it.
 void tud_cdc_rx_cb(uint8_t itf)
 {
     (void)itf;
+    static const char cmd[] = "BOOT";
+    static uint8_t matched;
     char c[16];
     uint32_t n = tud_cdc_read(c, sizeof c);
-    for (uint32_t i = 0; i < n; i++)
-        if (c[i] == 'b') reset_usb_boot(0, 0);
+    for (uint32_t i = 0; i < n; i++) {
+        matched = (c[i] == cmd[matched]) ? matched + 1 : (c[i] == cmd[0]);
+        if (matched == sizeof cmd - 1) reset_usb_boot(0, 0);
+    }
 }
 
 int main(void)
