@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Xeneon touch test</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 16px -apple-system, sans-serif;
+               touch-action: none; user-select: none; overflow: hidden; }
+  #info { position: fixed; top: 10px; left: 14px; font-size: 22px; }
+  .dot { position: fixed; width: 90px; height: 90px; margin: -45px 0 0 -45px; border-radius: 50%;
+         display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 22px; color: #000; }
+</style>
+</head>
+<body>
+<div id="info">Touch with several fingers. Active: <b id="n">0</b> &middot; most at once: <b id="max">0</b> &middot; type: <span id="type">-</span></div>
+<script>
+  const dots = new Map();
+  let max = 0;
+  const colors = ['#ff6b6b', '#ffd93d', '#6bcB77', '#4d96ff', '#c77dff', '#ff9f1c', '#2ec4b6', '#e76f51', '#f4a261', '#90be6d'];
+  function update() {
+    document.getElementById('n').textContent = dots.size;
+    max = Math.max(max, dots.size);
+    document.getElementById('max').textContent = max;
+  }
+  function place(e) {
+    let d = dots.get(e.pointerId);
+    if (!d) {
+      d = document.createElement('div');
+      d.className = 'dot';
+      d.style.background = colors[dots.size % colors.length];
+      d.textContent = dots.size + 1;
+      document.body.appendChild(d);
+      dots.set(e.pointerId, d);
+    }
+    d.style.left = e.clientX + 'px';
+    d.style.top = e.clientY + 'px';
+    document.getElementById('type').textContent = e.pointerType;
+    update();
+  }
+  function remove(e) {
+    const d = dots.get(e.pointerId);
+    if (d) { d.remove(); dots.delete(e.pointerId); }
+    update();
+  }
+  addEventListener('pointerdown', place);
+  addEventListener('pointermove', e => { if (dots.has(e.pointerId)) place(e); });
+  addEventListener('pointerup', remove);
+  addEventListener('pointercancel', remove);
+</script>
+</body>
+</html>
