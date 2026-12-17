@@ -29,6 +29,10 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
         let waiting = p.isAwaitingUserApproval ? ", waiting for approval in System Settings" : ""
         let note = p.bundleVersion == Self.bundledVersion ? "up to date"
                  : "this app contains version \(Self.bundledVersion), click Install driver to update"
+        if properties.contains(where: { $0.isUninstalling }) {
+            installed = "Build \(p.bundleVersion) installed; an older build is still being removed. Restart the Mac to finish updating."
+            return
+        }
         let label = Versions.runningDriver() ?? p.bundleShortVersion
         installed = "Installed: \(label) (build \(p.bundleVersion))\(waiting), \(note)."
     }
@@ -54,6 +58,8 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
     func request(_ r: OSSystemExtensionRequest, didFailWithError error: Error) {
         if r.identifier == driverID, (error as NSError).code == OSSystemExtensionError.Code.unsupportedParentBundleLocation.rawValue {
             status = "Move XeneonTouch to the Applications folder first."
+        } else if (error as NSError).code == OSSystemExtensionError.Code.extensionNotFound.rawValue {
+            status = "macOS is still removing an older driver. Restart the Mac, then try again."
         } else { status = "Failed: \(error.localizedDescription)" }
     }
 }
