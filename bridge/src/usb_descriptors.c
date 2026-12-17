@@ -6,6 +6,10 @@
 #define BRIDGE_VID 0xCAFE
 #define BRIDGE_PID 0x4E58
 
+#ifndef BRIDGE_VERSION
+#define BRIDGE_VERSION "dev-local"   // v1.2.3 or dev-<sha>, set by build.sh
+#endif
+
 static const tusb_desc_device_t desc_device = {
     .bLength = sizeof(tusb_desc_device_t),
     .bDescriptorType = TUSB_DESC_DEVICE,
@@ -51,7 +55,8 @@ const uint8_t *tud_descriptor_configuration_cb(uint8_t index)
 }
 
 static const char *strings[] = {
-    NULL, "Xeneon Touch Bridge", "Xeneon Touch Bridge", "0001", "Touchscreen", "Bridge log",
+    // 3 = serial number: carries the firmware version so the Mac (and the app) can show it.
+    NULL, "Xeneon Touch Bridge", "Xeneon Touch Bridge", BRIDGE_VERSION, "Touchscreen", "Bridge log",
 };
 
 static uint16_t desc_str[33];

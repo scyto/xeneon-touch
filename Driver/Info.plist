@@ -15,9 +15,9 @@
 	<key>CFBundlePackageType</key>
 	<string>DEXT</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>15</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>IOKitPersonalities</key>
 	<dict>
 		<key>XeneonConfig</key>
@@ -47,6 +47,8 @@
 				<key>IOUserClass</key>
 				<string>XeneonConfigUserClient</string>
 			</dict>
+			<key>XeneonVersion</key>
+			<string>$(XT_VERSION)</string>
 		</dict>
 		<key>XeneonTouch</key>
 		<dict>
@@ -82,6 +84,8 @@
 			<integer>1000</integer>
 			<key>XeneonScaleYPermille</key>
 			<integer>1000</integer>
+			<key>XeneonVersion</key>
+			<string>$(XT_VERSION)</string>
 		</dict>
 		<key>XeneonTouchBridge</key>
 		<dict>
@@ -115,6 +119,8 @@
 			<integer>1000</integer>
 			<key>XeneonSkipModeSwitch</key>
 			<true/>
+			<key>XeneonVersion</key>
+			<string>$(XT_VERSION)</string>
 		</dict>
 		<key>XeneonTouchMT</key>
 		<dict>
@@ -146,9 +152,13 @@
 			<integer>1000</integer>
 			<key>XeneonScaleYPermille</key>
 			<integer>1000</integer>
+			<key>XeneonVersion</key>
+			<string>$(XT_VERSION)</string>
 		</dict>
 	</dict>
 	<key>OSBundleUsageDescription</key>
 	<string>Makes the Corsair Xeneon Edge touchscreen work as a touch display.</string>
+	<key>XeneonVersion</key>
+	<string>$(XT_VERSION)</string>
 </dict>
 </plist>

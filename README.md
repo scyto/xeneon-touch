@@ -81,10 +81,25 @@ Details, updates and the serial log: [bridge/README.md](bridge/README.md).
 ```
 brew install xcodegen
 xcodegen generate
-xcodebuild -project XeneonTouch.xcodeproj -scheme XeneonTouch -allowProvisioningUpdates build
+scripts/build-app.sh build
 ```
 
 The driver needs DriverKit entitlements on your Apple Developer team. Bridge firmware: `bridge/build.sh`.
+
+## Versions
+
+| Branch | Version label | Published as |
+| --- | --- | --- |
+| `main` | Tag, e.g. `v0.2.0` | Release |
+| `dev` | Commit, e.g. `dev-1a2b3c4` | Rolling `dev` pre-release |
+
+The label appears in the app (menu and Settings › Versions), the driver log, and the bridge log and USB serial
+number. `scripts/version.sh` computes it.
+
+## Contributing
+
+Branch from `dev` and open pull requests against `dev`. `main` only takes pull requests from `dev` for
+releases, and release tags (`v*`) can't be moved or deleted.
 
 ## License
 

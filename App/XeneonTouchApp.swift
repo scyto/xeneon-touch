@@ -1,5 +1,6 @@
 import SwiftUI
 import SystemExtensions
+import IOKit
 
 let driverID = "com.alexbal.XeneonTouch.Driver"
 
@@ -8,10 +9,10 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
     @Published var installed = "Checking…"
 
     // Version bundled in this app, to compare with what's active.
-    static let bundledVersion: String = {
-        let url = Bundle.main.bundleURL.appendingPathComponent("Contents/Library/SystemExtensions/\(driverID).dext")
-        return Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-    }()
+    static let bundledDext = Bundle(url: Bundle.main.bundleURL.appendingPathComponent("Contents/Library/SystemExtensions/\(driverID).dext"))
+    static let bundledVersion = bundledDext?.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+    // Release label stamped at build time: v1.2.3 on main, dev-<sha> on dev.
+    static let appLabel = bundledDext?.object(forInfoDictionaryKey: "XeneonVersion") as? String ?? "dev-local"
 
     func refreshInstalled() {
         let r = OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: driverID, queue: .main)
@@ -28,7 +29,8 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
         let waiting = p.isAwaitingUserApproval ? ", waiting for approval in System Settings" : ""
         let note = p.bundleVersion == Self.bundledVersion ? "up to date"
                  : "this app contains version \(Self.bundledVersion), click Install driver to update"
-        installed = "Installed: version \(p.bundleShortVersion) (\(p.bundleVersion))\(waiting), \(note)."
+        let label = Versions.runningDriver() ?? p.bundleShortVersion
+        installed = "Installed: \(label) (build \(p.bundleVersion))\(waiting), \(note)."
     }
 
     func activate() { submit(.activationRequest(forExtensionWithIdentifier: driverID, queue: .main), "Activating") }
@@ -53,6 +55,29 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
         if r.identifier == driverID, (error as NSError).code == OSSystemExtensionError.Code.unsupportedParentBundleLocation.rawValue {
             status = "Move XeneonTouch to the Applications folder first."
         } else { status = "Failed: \(error.localizedDescription)" }
+    }
+}
+
+// Version labels of the running pieces, read from the IORegistry.
+enum Versions {
+    // The running driver's label, from its config service (personality key XeneonVersion).
+    static func runningDriver() -> String? {
+        let m = IOServiceMatching("IOUserService") as NSMutableDictionary
+        m["IOPropertyMatch"] = ["IOUserClass": "XeneonConfig"]
+        let s = IOServiceGetMatchingService(kIOMainPortDefault, m)
+        guard s != 0 else { return nil }
+        defer { IOObjectRelease(s) }
+        return IORegistryEntryCreateCFProperty(s, "XeneonVersion" as CFString, nil, 0)?.takeRetainedValue() as? String
+    }
+
+    // The bridge firmware's label, carried in its USB serial number string.
+    static func bridgeFirmware() -> String? {
+        let m = IOServiceMatching("IOUSBHostDevice") as NSMutableDictionary
+        m["idVendor"] = 0xCAFE; m["idProduct"] = 0x4E58
+        let s = IOServiceGetMatchingService(kIOMainPortDefault, m)
+        guard s != 0 else { return nil }
+        defer { IOObjectRelease(s) }
+        return IORegistryEntryCreateCFProperty(s, "USB Serial Number" as CFString, nil, 0)?.takeRetainedValue() as? String
     }
 }
 
@@ -177,7 +202,11 @@ private struct MenuContent: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Xeneon Touch").font(.headline)
+            HStack {
+                Text("Xeneon Touch").font(.headline)
+                Spacer()
+                Text(Installer.appLabel).font(.caption).foregroundStyle(.secondary)
+            }
             StatusRows(agent: agent, installer: installer)
             Divider()
             HStack {
@@ -227,6 +256,11 @@ private struct SettingsView: View {
                 Text("Display")
             } footer: {
                 Text("Over USB-C the Xeneon tells macOS it is 1920 × 1080. The fix makes 2560 × 720 its native and default mode. Not needed over HDMI. Asks for your password.").font(.caption)
+            }
+            Section("Versions") {
+                LabeledContent("App", value: Installer.appLabel)
+                LabeledContent("Driver (running)", value: Versions.runningDriver() ?? "not running")
+                LabeledContent("Bridge firmware", value: Versions.bridgeFirmware() ?? "not connected")
             }
             Section("General") {
                 Toggle("Start at login", isOn: Binding(get: { agent.startAtLogin }, set: { agent.setStartAtLogin($0) }))

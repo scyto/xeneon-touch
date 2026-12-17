@@ -92,7 +92,15 @@ static void applyDisplayUUID(IOService *svc, OSString *uuid)
     svc->SetProperties(d);
     d->release();
     svc->RegisterService();
-    os_log(OS_LOG_DEFAULT, "%{public}s registered for display %{public}s", "XeneonTouchMT", uuid->getCStringNoCopy());
+    OSDictionary *p = nullptr;
+    const char *version = "unknown";
+    if (svc->CopyProperties(&p) == kIOReturnSuccess && p) {
+        OSString *v = OSDynamicCast(OSString, p->getObject("XeneonVersion"));
+        if (v) version = v->getCStringNoCopy();
+    }
+    os_log(OS_LOG_DEFAULT, "%{public}s %{public}s registered for display %{public}s", "XeneonTouchMT", version,
+           uuid->getCStringNoCopy());
+    OSSafeReleaseNULL(p);
 }
 
 static void registerWhenDisplayKnown(IOService *svc, OSString *fallback)

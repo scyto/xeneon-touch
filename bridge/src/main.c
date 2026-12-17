@@ -21,6 +21,10 @@
 #define BRIDGE_HOST_DP_PIN 12 // Waveshare RP2350-USB-A: USB-A D+ = GPIO12, D- = GPIO13
 #endif
 
+#ifndef BRIDGE_VERSION
+#define BRIDGE_VERSION "dev-local"
+#endif
+
 #define DIGITIZER_REPORT_ID 0x0D
 #define CONTACT_MAX_ID 0x0A
 #define INPUT_MODE_ID 0x21
@@ -106,7 +110,7 @@ static void core1_main(void)
 #endif
     tuh_configure(BOARD_TUH_RHPORT, TUH_CFGID_RPI_PIO_USB_CONFIGURATION, &cfg);
     tuh_init(BOARD_TUH_RHPORT);
-    blog("host stack up on PIO-USB, D+ GPIO%d\r\n", BRIDGE_HOST_DP_PIN);
+    blog("Xeneon Touch Bridge %s, host stack up on PIO-USB, D+ GPIO%d\r\n", BRIDGE_VERSION, BRIDGE_HOST_DP_PIN);
 
     while (true) {
         tuh_task();
@@ -309,8 +313,8 @@ int main(void)
 
         if (time_reached(next_status)) {
             next_status = make_timeout_time_ms(5000);
-            blog("status: digitizer %s, lines GP%d/%d=%d%d GP2/3=%d%d, 0x0D %lu, other %lu, fwd %lu, drop %lu, failed %lu, ghost-lifts %lu, mouse %lu, re-switch %lu\r\n",
-                 dig_idx != 0xff ? "up" : "down", BRIDGE_HOST_DP_PIN, BRIDGE_HOST_DP_PIN + 1,
+            blog("status %s: digitizer %s, lines GP%d/%d=%d%d GP2/3=%d%d, 0x0D %lu, other %lu, fwd %lu, drop %lu, failed %lu, ghost-lifts %lu, mouse %lu, re-switch %lu\r\n",
+                 BRIDGE_VERSION, dig_idx != 0xff ? "up" : "down", BRIDGE_HOST_DP_PIN, BRIDGE_HOST_DP_PIN + 1,
                  gpio_get(BRIDGE_HOST_DP_PIN), gpio_get(BRIDGE_HOST_DP_PIN + 1), gpio_get(2), gpio_get(3), (unsigned long)count_0d, (unsigned long)count_other,
                  (unsigned long)count_forwarded, (unsigned long)count_dropped,
                  (unsigned long)count_failed, (unsigned long)count_ghost,
