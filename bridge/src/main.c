@@ -16,18 +16,18 @@
 #include "pio_usb.h"
 #include "tusb.h"
 #include "xeneon_desc.h"
+#include "bridge_version.h"
+#include "report_logic.h"
+#include "XeneonProtocol.h"
 
 #ifndef BRIDGE_HOST_DP_PIN
 #define BRIDGE_HOST_DP_PIN 12 // Waveshare RP2350-USB-A: USB-A D+ = GPIO12, D- = GPIO13
 #endif
 
-#ifndef BRIDGE_VERSION
-#define BRIDGE_VERSION "dev-local"
-#endif
-
-#define DIGITIZER_REPORT_ID 0x0D
-#define CONTACT_MAX_ID 0x0A
-#define INPUT_MODE_ID 0x21
+#define DIGITIZER_REPORT_ID XT_REPORT_MULTITOUCH
+#define CONTACT_MAX_ID XT_FEATURE_CONTACT_MAX
+#define INPUT_MODE_ID XT_FEATURE_INPUT_MODE
+#define CONTROLLER_MOUSE_DESC_LEN 80   // the controller's mouse-mode interface
 
 typedef struct {
     uint8_t len;
@@ -40,26 +40,31 @@ typedef struct {
 
 static queue_t report_q, log_q;
 
-// TinyUSB debug output goes to the CDC log (host side only; device logging is suppressed).
-int bridge_printf(const char *fmt, ...)
+// Queues a line for the CDC log (written out by core 0).
+static int vblog(const char *fmt, va_list ap)
 {
     log_msg_t m;
-    va_list ap;
-    va_start(ap, fmt);
     int n = vsnprintf(m.text, sizeof m.text, fmt, ap);
-    va_end(ap);
     queue_try_add(&log_q, &m);
     return n;
 }
 
 static void blog(const char *fmt, ...)
 {
-    log_msg_t m;
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(m.text, sizeof m.text, fmt, ap);
+    vblog(fmt, ap);
     va_end(ap);
-    queue_try_add(&log_q, &m);
+}
+
+// TinyUSB debug output goes to the CDC log (host side only; device logging is suppressed).
+int bridge_printf(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vblog(fmt, ap);
+    va_end(ap);
+    return n;
 }
 
 //--------------------------------------------------------------------+
@@ -73,13 +78,23 @@ static uint8_t mouse_addr, mouse_idx = 0xff;
 static volatile bool reswitch_requested;
 static absolute_time_t last_reswitch;
 static volatile uint32_t count_mouse, count_reswitch;
+static bool mode_set_retry;   // a SET could not be queued (the control pipe was busy): retry from the loop
 
-// (Re)send Windows' multi-touch switch: SET feature 0x21 = 21 02 00, twice, 7 ms apart.
+// Queues SET feature 0x21 = 21 02 00. TinyUSB allows one control transfer per device at a time, so this can fail
+// while another is in flight; the core 1 loop then retries.
+static void queue_mode_set(void)
+{
+    if (dig_idx == 0xff) { mode_set_retry = false; return; }
+    mode_set_retry = !tuh_hid_set_report(dig_addr, dig_idx, INPUT_MODE_ID, HID_REPORT_TYPE_FEATURE, mode_buf, sizeof mode_buf);
+}
+
+// Re-sends the multi-touch switch (twice, 7 ms apart) after the controller fell back to mouse mode. It skips the
+// initial GET 0x0A: the contact maximum is already known, and the SETs alone switch it back.
 static void send_mode_switch(void)
 {
     if (dig_idx == 0xff) return;
     mode_sets = 0;
-    tuh_hid_set_report(dig_addr, dig_idx, 0x21, HID_REPORT_TYPE_FEATURE, mode_buf, sizeof mode_buf);
+    queue_mode_set();
     last_reswitch = get_absolute_time();
     count_reswitch++;
 }
@@ -92,13 +107,6 @@ static volatile uint32_t count_0d, count_other, count_forwarded, count_dropped, 
 static report_msg_t last_report;
 static bool last_had_tip;
 static absolute_time_t last_report_at;
-
-static bool any_tip(const uint8_t *r, uint8_t len)
-{
-    for (int k = 0; k < 10 && 1 + k * 5 < len; k++)
-        if (r[1 + k * 5] & 1) return true;
-    return false;
-}
 
 static void core1_main(void)
 {
@@ -118,7 +126,7 @@ static void core1_main(void)
         // still down (lost lift report), send a lift so macOS doesn't keep phantom touches.
         if (last_had_tip && absolute_time_diff_us(last_report_at, get_absolute_time()) > 150000) {
             report_msg_t up = last_report;
-            for (int k = 0; k < 10 && 1 + k * 5 < up.len; k++) up.data[1 + k * 5] &= (uint8_t)~1;
+            report_clear_tips(up.data, up.len);
             queue_try_add(&report_q, &up);
             last_had_tip = false;
             count_ghost++;
@@ -126,8 +134,9 @@ static void core1_main(void)
         if (reswitch_requested) { reswitch_requested = false; send_mode_switch(); }
         if (second_set_pending && time_reached(second_set_at)) {
             second_set_pending = false;
-            tuh_hid_set_report(dig_addr, dig_idx, INPUT_MODE_ID, HID_REPORT_TYPE_FEATURE, mode_buf, sizeof mode_buf);
+            queue_mode_set();
         }
+        if (mode_set_retry) queue_mode_set();
     }
 }
 
@@ -146,7 +155,8 @@ void tuh_mount_cb(uint8_t daddr)
 void tuh_umount_cb(uint8_t daddr)
 {
     blog("device %u unmounted\r\n", daddr);
-    if (daddr == dig_addr) dig_idx = 0xff;
+    if (daddr == dig_addr) { dig_idx = 0xff; mode_set_retry = false; }
+    if (daddr == mouse_addr) mouse_idx = 0xff;
 }
 
 void tuh_hid_mount_cb(uint8_t daddr, uint8_t idx, const uint8_t *desc, uint16_t len)
@@ -155,24 +165,30 @@ void tuh_hid_mount_cb(uint8_t daddr, uint8_t idx, const uint8_t *desc, uint16_t 
     uint8_t itf = tuh_hid_itf_get_info(daddr, idx, &info) ? info.desc.bInterfaceNumber : 0xff;
     blog("hid idx %u itf %u report desc %u bytes\r\n", idx, itf, len);
 
-    if (len == XENEON_DIGITIZER_DESC_LEN) {
-        bool same = memcmp(desc, xeneon_digitizer_desc, len) == 0;
-        blog("digitizer found, descriptor %s\r\n", same ? "matches" : "DIFFERS");
+    uint16_t vid = 0, pid = 0;
+    tuh_vid_pid_get(daddr, &vid, &pid);
+    bool controller = vid == XT_CONTROLLER_VID && pid == XT_CONTROLLER_PID;
+    // The Mac is given a copy of the digitizer descriptor, so only forward from an interface that matches it.
+    bool is_digitizer = controller && len == XENEON_DIGITIZER_DESC_LEN && memcmp(desc, xeneon_digitizer_desc, len) == 0;
+    if (controller && len == XENEON_DIGITIZER_DESC_LEN && !is_digitizer)
+        blog("digitizer descriptor DIFFERS from the one the Mac was given: not forwarding\r\n");
+    if (is_digitizer) {
+        blog("digitizer found\r\n");
         dig_addr = daddr;
         dig_idx = idx;
         mode_sets = 0;
         // Windows' sequence: GET feature 0x0A (contact count max), SET feature 0x21 = 21 02 00 twice, 7 ms apart.
-        if (!tuh_hid_get_report(daddr, idx, CONTACT_MAX_ID, HID_REPORT_TYPE_FEATURE, feat_buf, 2))
-            blog("get 0x0A failed to queue\r\n");
+        if (!tuh_hid_get_report(daddr, idx, CONTACT_MAX_ID, HID_REPORT_TYPE_FEATURE, feat_buf, 2)) {
+            blog("get 0x0A failed to queue, switching without it\r\n");
+            queue_mode_set();
+        }
     }
     // Poll the digitizer, and the controller's mouse interface (80-byte descriptor) to notice if the
     // controller falls back to mouse mode. Skip the vendor interface and the Corsair HID device behind
     // the same hub: they would only add traffic on the PIO bus.
-    uint16_t vid = 0, pid = 0;
-    tuh_vid_pid_get(daddr, &vid, &pid);
-    bool is_mouse = (vid == 0x27c0 && pid == 0x0859 && len == 80);
+    bool is_mouse = controller && len == CONTROLLER_MOUSE_DESC_LEN;
     if (is_mouse) { mouse_addr = daddr; mouse_idx = idx; }
-    if ((len == XENEON_DIGITIZER_DESC_LEN || is_mouse) && !tuh_hid_receive_report(daddr, idx))
+    if ((is_digitizer || is_mouse) && !tuh_hid_receive_report(daddr, idx))
         blog("receive idx %u failed\r\n", idx);
 }
 
@@ -180,6 +196,7 @@ void tuh_hid_umount_cb(uint8_t daddr, uint8_t idx)
 {
     blog("hid idx %u unmounted\r\n", idx);
     if (daddr == dig_addr && idx == dig_idx) dig_idx = 0xff;
+    if (daddr == mouse_addr && idx == mouse_idx) mouse_idx = 0xff;
 }
 
 void tuh_hid_get_report_complete_cb(uint8_t daddr, uint8_t idx, uint8_t report_id, uint8_t report_type, uint16_t len)
@@ -188,7 +205,8 @@ void tuh_hid_get_report_complete_cb(uint8_t daddr, uint8_t idx, uint8_t report_i
     blog("get feature 0x%02x: len %u data %02x %02x\r\n", report_id, len, feat_buf[0], feat_buf[1]);
     if (report_id == CONTACT_MAX_ID) {
         if (len >= 2 && feat_buf[0] == CONTACT_MAX_ID) contact_max = feat_buf[1];
-        tuh_hid_set_report(daddr, idx, INPUT_MODE_ID, HID_REPORT_TYPE_FEATURE, mode_buf, sizeof mode_buf);
+        (void)daddr; (void)idx;
+        queue_mode_set();
     }
 }
 
@@ -210,7 +228,7 @@ void tuh_hid_report_received_cb(uint8_t daddr, uint8_t idx, const uint8_t *repor
         memcpy(m.data, report, m.len);
         if (!queue_try_add(&report_q, &m)) count_dropped++;
         last_report = m;
-        last_had_tip = any_tip(m.data, m.len);
+        last_had_tip = report_any_tip(m.data, m.len);
         last_report_at = get_absolute_time();
     } else if (idx == mouse_idx && daddr == mouse_addr) {
         // Mouse-mode report: the controller has dropped out of multi-touch (e.g. the monitor reset it).
@@ -308,8 +326,11 @@ int main(void)
         }
 
         log_msg_t m;
-        while (tud_cdc_connected() && tud_cdc_write_available() >= sizeof m.text && queue_try_remove(&log_q, &m))
+        bool wrote = false;
+        while (tud_cdc_connected() && tud_cdc_write_available() >= sizeof m.text && queue_try_remove(&log_q, &m)) {
             tud_cdc_write_str(m.text);
+            wrote = true;
+        }
 
         if (time_reached(next_status)) {
             next_status = make_timeout_time_ms(5000);
@@ -320,6 +341,6 @@ int main(void)
                  (unsigned long)count_failed, (unsigned long)count_ghost,
                  (unsigned long)count_mouse, (unsigned long)count_reswitch);
         }
-        tud_cdc_write_flush();
+        if (wrote) tud_cdc_write_flush();
     }
 }

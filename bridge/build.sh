@@ -9,10 +9,14 @@ TINYUSB_REF=$(cat patches/TINYUSB_BASE)
 DEPS=${DEPS:-$PWD/.deps}
 mkdir -p "$DEPS"
 
-fetch() {  # fetch <dir> <url> <commit>
+fetch() {  # fetch <dir> <url> <commit>; skips the network when a cached checkout is already at <commit>
   if [ ! -d "$DEPS/$1/.git" ]; then git init -q "$DEPS/$1" && git -C "$DEPS/$1" remote add origin "$2"; fi
-  git -C "$DEPS/$1" fetch -q --depth 1 origin "$3"
-  git -C "$DEPS/$1" checkout -q --force FETCH_HEAD
+  if [ "$(git -C "$DEPS/$1" rev-parse -q --verify HEAD 2>/dev/null)" = "$3" ]; then
+    git -C "$DEPS/$1" checkout -q --force HEAD   # undo the TinyUSB patch from a previous build
+  else
+    git -C "$DEPS/$1" fetch -q --depth 1 origin "$3"
+    git -C "$DEPS/$1" checkout -q --force FETCH_HEAD
+  fi
 }
 fetch pico-sdk https://github.com/raspberrypi/pico-sdk.git "$PICO_SDK_REF"
 fetch Pico-PIO-USB https://github.com/sekigon-gonnoc/Pico-PIO-USB.git "$PIO_USB_REF"
