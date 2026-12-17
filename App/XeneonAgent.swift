@@ -12,6 +12,7 @@ import ServiceManagement
 final class XeneonAgent: ObservableObject {
     @Published var status = "Looking for the Xeneon…"
     @Published var recoveryStatus = ""
+    @Published var touch = ""
     @Published var startAtLogin = SMAppService.mainApp.status == .enabled
 
     static let xeneonVendor: UInt32 = 0x0E58, xeneonProduct: UInt32 = 0xED00
@@ -107,7 +108,28 @@ final class XeneonAgent: ObservableObject {
         return body(conn)
     }
 
+    // Which touch services are registered with macOS (they carry displayUUID once registered).
+    static func touchSummary() -> String {
+        var it: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOUserHIDEventService"), &it) == KERN_SUCCESS else { return "" }
+        defer { IOObjectRelease(it) }
+        var bridge = false, direct = false, waiting = false
+        while case let s = IOIteratorNext(it), s != 0 {
+            defer { IOObjectRelease(s) }
+            let cls = IORegistryEntryCreateCFProperty(s, "IOUserClass" as CFString, nil, 0)?.takeRetainedValue() as? String
+            guard cls == "XeneonTouchMT" || cls == "XeneonTouch" else { continue }
+            let hasUUID = IORegistryEntryCreateCFProperty(s, "displayUUID" as CFString, nil, 0) != nil
+            let vid = IORegistryEntryCreateCFProperty(s, "VendorID" as CFString, nil, 0)?.takeRetainedValue() as? Int
+            if !hasUUID { waiting = true } else if vid == 0xCAFE { bridge = true } else if cls == "XeneonTouch" { direct = true }
+        }
+        if bridge { return "Touch: multi-touch through the Pico bridge." }
+        if direct { return "Touch: single touch over the direct cable." }
+        if waiting { return "Touch: driver waiting for the display ID." }
+        return "Touch: no touch controller connected."
+    }
+
     func refresh() {
+        touch = Self.touchSummary()
         if Self.placeholderPresent() && Self.touchControllerPresent() { recoverPlaceholder() }
         guard let x = Self.xeneon() else { status = "Xeneon Edge display not found."; return }
 

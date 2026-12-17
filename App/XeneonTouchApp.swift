@@ -4,7 +4,32 @@ import SystemExtensions
 let driverID = "com.alexbal.XeneonTouch.Driver"
 
 final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDelegate {
-    @Published var status = "Idle"
+    @Published var status = ""
+    @Published var installed = "Checking…"
+
+    // Version bundled in this app, to compare with what's active.
+    static let bundledVersion: String = {
+        let url = Bundle.main.bundleURL.appendingPathComponent("Contents/Library/SystemExtensions/\(driverID).dext")
+        return Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+    }()
+
+    func refreshInstalled() {
+        let r = OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: driverID, queue: .main)
+        r.delegate = self
+        OSSystemExtensionManager.shared.submitRequest(r)
+    }
+
+    func request(_ r: OSSystemExtensionRequest, foundProperties properties: [OSSystemExtensionProperties]) {
+        let active = properties.filter { $0.isEnabled && !$0.isUninstalling }
+        guard let p = active.max(by: { (Int($0.bundleVersion) ?? 0) < (Int($1.bundleVersion) ?? 0) }) else {
+            installed = "Not installed (this app contains version \(Self.bundledVersion))."
+            return
+        }
+        let waiting = p.isAwaitingUserApproval ? ", waiting for approval in System Settings" : ""
+        let note = p.bundleVersion == Self.bundledVersion ? "up to date"
+                 : "this app contains version \(Self.bundledVersion), click Install driver to update"
+        installed = "Installed: version \(p.bundleShortVersion) (\(p.bundleVersion))\(waiting), \(note)."
+    }
 
     func activate() { submit(.activationRequest(forExtensionWithIdentifier: driverID, queue: .main), "Activating") }
     func deactivate() { submit(.deactivationRequest(forExtensionWithIdentifier: driverID, queue: .main), "Deactivating") }
@@ -21,10 +46,13 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
         status = "Approve it in System Settings > General > Login Items & Extensions > Driver Extensions"
     }
     func request(_ r: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
-        status = result == .completed ? "Done" : "Done, reboot needed"
+        status = result == .completed ? "Installed. Replug the touch cable or the Pico." : "Done, reboot needed"
+        refreshInstalled()
     }
     func request(_ r: OSSystemExtensionRequest, didFailWithError error: Error) {
-        status = "Failed: \(error.localizedDescription)"
+        if r.identifier == driverID, (error as NSError).code == OSSystemExtensionError.Code.unsupportedParentBundleLocation.rawValue {
+            status = "Move XeneonTouch to the Applications folder first."
+        } else { status = "Failed: \(error.localizedDescription)" }
     }
 }
 
@@ -83,11 +111,13 @@ struct XeneonTouchApp: App {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Xeneon Edge").font(.headline)
                 Text(agent.status).font(.callout).textSelection(.enabled)
+                if !agent.touch.isEmpty { Text(agent.touch).font(.callout) }
                 if !agent.recoveryStatus.isEmpty { Text(agent.recoveryStatus).font(.callout).foregroundStyle(.orange) }
                 Toggle("Start at login (keeps touch configured)", isOn: Binding(get: { agent.startAtLogin },
                                                                              set: { agent.setStartAtLogin($0) }))
                 Divider()
                 Text("Touch driver").font(.headline).padding(.top, 4)
+                Text(installer.installed).font(.callout)
                 HStack {
                     Button("Install driver") { installer.activate() }
                     Button("Remove driver") { installer.deactivate() }
@@ -102,7 +132,7 @@ struct XeneonTouchApp: App {
             }
             .padding(20)
             .frame(minWidth: 460)
-            .onAppear { agent.start() }
+            .onAppear { agent.start(); installer.refreshInstalled() }
         }
     }
 }
