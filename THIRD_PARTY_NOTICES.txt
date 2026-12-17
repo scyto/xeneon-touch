@@ -1,0 +1,14 @@
+Third-party software included in builds of the bridge firmware (bridge/xeneon_bridge.uf2).
+These components keep their own licenses; they are not covered by this project's GPLv3/commercial terms.
+
+================================================================
+TinyUSB (https
+================================================================
+
+================================================================
+Pico-PIO-USB (https
+================================================================
+
+================================================================
+Raspberry Pi Pico SDK (https
+================================================================
