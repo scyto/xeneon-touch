@@ -22,7 +22,8 @@ struct XeneonTouchMT_IVars {
     uint32_t scaleX, scaleY;     // per-mille, see Info.plist
     Contact contacts[16];        // indexed by contact id (4 bits)
     uint32_t reports;
-    uint32_t nextIdent;          // last identifier handed out (1..kMaxIdentifier), see newIdentifier()
+    uint32_t nextIdent;
+    OSObject *lateUUID;          // experiment: displayUUID applied only after the first report          // last identifier handed out (1..kMaxIdentifier), see newIdentifier()
 };
 
 // WindowServer indexes touch paths by identifier and rejects identifiers >= 30 ("MAX_PATH_COUNT").
@@ -53,7 +54,7 @@ bool XeneonTouchMT::init()
 
 void XeneonTouchMT::free()
 {
-    if (ivars) OSSafeReleaseNULL(ivars->interface);
+    if (ivars) { OSSafeReleaseNULL(ivars->interface); OSSafeReleaseNULL(ivars->lateUUID); }
     IOSafeDeleteNULL(ivars, XeneonTouchMT_IVars, 1);
     super::free();
 }
@@ -95,7 +96,9 @@ kern_return_t IMPL(XeneonTouchMT, Start)
     bool skipSwitch = false;
     if (CopyProperties(&mine) == kIOReturnSuccess && mine) {
         OSObject *uuid = mine->getObject("XeneonDisplayUUID");
-        if (uuid) props->setObject("displayUUID", uuid);
+        bool late = mine->getObject("XeneonLateUUIDTest") == kOSBooleanTrue;
+        if (uuid && late) { ivars->lateUUID = uuid; uuid->retain(); LOG("late UUID test: not setting displayUUID at start"); }
+        else if (uuid) props->setObject("displayUUID", uuid);
         OSNumber *sx = OSDynamicCast(OSNumber, mine->getObject("XeneonScaleXPermille"));
         OSNumber *sy = OSDynamicCast(OSNumber, mine->getObject("XeneonScaleYPermille"));
         if (sx) ivars->scaleX = sx->unsigned32BitValue();
@@ -142,6 +145,14 @@ void XeneonTouchMT::handleReport(uint64_t timestamp, uint8_t *report, uint32_t r
 {
     if (type != kIOHIDReportTypeInput || reportLength < 1 + kSlots * 5 + 3 || report[0] != kReportID) return;
 
+    if (ivars->lateUUID) {
+        OSDictionary *d = OSDictionary::withCapacity(1);
+        d->setObject("displayUUID", ivars->lateUUID);
+        kern_return_t r = SetProperties(d);
+        d->release();
+        OSSafeReleaseNULL(ivars->lateUUID);
+        LOG("late UUID test: displayUUID set now, 0x%x", r);
+    }
     uint32_t count = report[1 + kSlots * 5 + 2];
     if (count > kSlots) count = kSlots;
     if (ivars->reports++ < 3) LOG("multi-touch report, %u contacts", count);
