@@ -62,11 +62,26 @@ static void blog(const char *fmt, ...)
 // Host side (core 1)
 //--------------------------------------------------------------------+
 
-static uint8_t dig_addr, dig_idx = 0xff;
-static uint8_t contact_max = 15;
-static uint8_t feat_buf[8];
 static uint8_t mode_buf[3] = {INPUT_MODE_ID, 0x02, 0x00};
 static int mode_sets;
+static uint8_t dig_addr, dig_idx = 0xff;
+static uint8_t mouse_addr, mouse_idx = 0xff;
+static volatile bool reswitch_requested;
+static absolute_time_t last_reswitch;
+static volatile uint32_t count_mouse, count_reswitch;
+
+// (Re)send Windows' multi-touch switch: SET feature 0x21 = 21 02 00, twice, 7 ms apart.
+static void send_mode_switch(void)
+{
+    if (dig_idx == 0xff) return;
+    mode_sets = 0;
+    tuh_hid_set_report(dig_addr, dig_idx, 0x21, HID_REPORT_TYPE_FEATURE, mode_buf, sizeof mode_buf);
+    last_reswitch = get_absolute_time();
+    count_reswitch++;
+}
+static uint8_t contact_max = 15;
+static uint8_t feat_buf[8];
+
 static absolute_time_t second_set_at;
 static bool second_set_pending;
 static volatile uint32_t count_0d, count_other, count_forwarded, count_dropped, count_ghost;
@@ -104,6 +119,7 @@ static void core1_main(void)
             last_had_tip = false;
             count_ghost++;
         }
+        if (reswitch_requested) { reswitch_requested = false; send_mode_switch(); }
         if (second_set_pending && time_reached(second_set_at)) {
             second_set_pending = false;
             tuh_hid_set_report(dig_addr, dig_idx, INPUT_MODE_ID, HID_REPORT_TYPE_FEATURE, mode_buf, sizeof mode_buf);
@@ -145,9 +161,14 @@ void tuh_hid_mount_cb(uint8_t daddr, uint8_t idx, const uint8_t *desc, uint16_t 
         if (!tuh_hid_get_report(daddr, idx, CONTACT_MAX_ID, HID_REPORT_TYPE_FEATURE, feat_buf, 2))
             blog("get 0x0A failed to queue\r\n");
     }
-    // Only poll the digitizer: the controller's mouse and vendor interfaces and the Corsair HID device
-    // behind the same hub would only add traffic on the PIO bus.
-    if (len == XENEON_DIGITIZER_DESC_LEN && !tuh_hid_receive_report(daddr, idx))
+    // Poll the digitizer, and the controller's mouse interface (80-byte descriptor) to notice if the
+    // controller falls back to mouse mode. Skip the vendor interface and the Corsair HID device behind
+    // the same hub: they would only add traffic on the PIO bus.
+    uint16_t vid = 0, pid = 0;
+    tuh_vid_pid_get(daddr, &vid, &pid);
+    bool is_mouse = (vid == 0x27c0 && pid == 0x0859 && len == 80);
+    if (is_mouse) { mouse_addr = daddr; mouse_idx = idx; }
+    if ((len == XENEON_DIGITIZER_DESC_LEN || is_mouse) && !tuh_hid_receive_report(daddr, idx))
         blog("receive idx %u failed\r\n", idx);
 }
 
@@ -187,6 +208,13 @@ void tuh_hid_report_received_cb(uint8_t daddr, uint8_t idx, const uint8_t *repor
         last_report = m;
         last_had_tip = any_tip(m.data, m.len);
         last_report_at = get_absolute_time();
+    } else if (idx == mouse_idx && daddr == mouse_addr) {
+        // Mouse-mode report: the controller has dropped out of multi-touch (e.g. the monitor reset it).
+        if (count_mouse++ < 3) blog("mouse-mode report seen\r\n");
+        if (absolute_time_diff_us(last_reswitch, get_absolute_time()) > 500000) {
+            blog("controller in mouse mode, re-sending multi-touch switch\r\n");
+            reswitch_requested = true;
+        }
     } else {
         if (count_other++ < 3) blog("other report: idx %u id 0x%02x len %u\r\n", idx, len ? report[0] : 0, len);
     }
@@ -234,13 +262,15 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_
 void tud_cdc_rx_cb(uint8_t itf)
 {
     (void)itf;
-    static const char cmd[] = "BOOT";
-    static uint8_t matched;
+    static const char boot[] = "BOOT", mode[] = "MODE";
+    static uint8_t mb, mm;
     char c[16];
     uint32_t n = tud_cdc_read(c, sizeof c);
     for (uint32_t i = 0; i < n; i++) {
-        matched = (c[i] == cmd[matched]) ? matched + 1 : (c[i] == cmd[0]);
-        if (matched == sizeof cmd - 1) reset_usb_boot(0, 0);
+        mb = (c[i] == boot[mb]) ? mb + 1 : (c[i] == boot[0]);
+        mm = (c[i] == mode[mm]) ? mm + 1 : (c[i] == mode[0]);
+        if (mb == sizeof boot - 1) reset_usb_boot(0, 0);
+        if (mm == sizeof mode - 1) { mm = 0; reswitch_requested = true; }   // handled on core 1
     }
 }
 
@@ -279,11 +309,12 @@ int main(void)
 
         if (time_reached(next_status)) {
             next_status = make_timeout_time_ms(5000);
-            blog("status: digitizer %s, lines GP%d/%d=%d%d GP2/3=%d%d, 0x0D %lu, other %lu, fwd %lu, drop %lu, failed %lu, ghost-lifts %lu\r\n",
+            blog("status: digitizer %s, lines GP%d/%d=%d%d GP2/3=%d%d, 0x0D %lu, other %lu, fwd %lu, drop %lu, failed %lu, ghost-lifts %lu, mouse %lu, re-switch %lu\r\n",
                  dig_idx != 0xff ? "up" : "down", BRIDGE_HOST_DP_PIN, BRIDGE_HOST_DP_PIN + 1,
                  gpio_get(BRIDGE_HOST_DP_PIN), gpio_get(BRIDGE_HOST_DP_PIN + 1), gpio_get(2), gpio_get(3), (unsigned long)count_0d, (unsigned long)count_other,
                  (unsigned long)count_forwarded, (unsigned long)count_dropped,
-                 (unsigned long)count_failed, (unsigned long)count_ghost);
+                 (unsigned long)count_failed, (unsigned long)count_ghost,
+                 (unsigned long)count_mouse, (unsigned long)count_reswitch);
         }
         tud_cdc_write_flush();
     }
