@@ -51,6 +51,17 @@ See [docs/how-it-works.md](docs/how-it-works.md).
 > and install only on Macs registered to the developer's team. To try it now, build it with your own Apple
 > Developer account (see Build). Watch Releases for a Developer ID build.
 
+### Turning on touchscreen support by hand
+
+The app's **Turn On** button does this:
+
+```
+sudo mkdir -p /Library/Preferences/FeatureFlags/Domain
+sudo /usr/libexec/PlistBuddy -c 'Add :SupportExternalTouchscreen dict' -c 'Add :SupportExternalTouchscreen:Enabled bool true' /Library/Preferences/FeatureFlags/Domain/backboardd.plist
+```
+
+**Turn Off** deletes the `SupportExternalTouchscreen` key. Both need a restart.
+
 ## Multi-touch bridge
 
 1. Hold **BOOT** on the RP2350-USB-A and plug its USB-C into the Mac. A drive named `RP2350` appears.
@@ -108,14 +119,3 @@ obligations, ask for a commercial license. Contact [@scyto](https://github.com/s
 Contributors agree that their contributions may also be offered under the commercial license.
 
 Third-party components in the bridge firmware keep their own licenses: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
-
-### Turning on touchscreen support by hand
-
-The app's **Turn On** button does this:
-
-```
-sudo mkdir -p /Library/Preferences/FeatureFlags/Domain
-sudo /usr/libexec/PlistBuddy -c 'Add :SupportExternalTouchscreen dict' -c 'Add :SupportExternalTouchscreen:Enabled bool true' /Library/Preferences/FeatureFlags/Domain/backboardd.plist
-```
-
-**Turn Off** deletes the `SupportExternalTouchscreen` key. Both need a restart.
