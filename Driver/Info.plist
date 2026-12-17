@@ -58,6 +58,8 @@
 					<string>IOUserUserClient</string>
 					<key>IOUserClass</key>
 					<string>XeneonConfigUserClient</string>
+					<key>XeneonClientApplicationIdentifier</key>
+					<string>$(DEVELOPMENT_TEAM).com.alexbal.XeneonTouch</string>
 				</dict>
 				<key>XeneonVersion</key>
 				<string>$(XT_VERSION)</string>
@@ -107,6 +109,8 @@
 					<string>IOUserUserClient</string>
 					<key>IOUserClass</key>
 					<string>XeneonConfigUserClient</string>
+					<key>XeneonClientApplicationIdentifier</key>
+					<string>$(DEVELOPMENT_TEAM).com.alexbal.XeneonTouch</string>
 				</dict>
 				<key>XeneonVersion</key>
 				<string>$(XT_VERSION)</string>
@@ -158,6 +162,8 @@
 					<string>IOUserUserClient</string>
 					<key>IOUserClass</key>
 					<string>XeneonConfigUserClient</string>
+					<key>XeneonClientApplicationIdentifier</key>
+					<string>$(DEVELOPMENT_TEAM).com.alexbal.XeneonTouch</string>
 				</dict>
 				<key>XeneonVersion</key>
 				<string>$(XT_VERSION)</string>
