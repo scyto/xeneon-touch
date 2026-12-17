@@ -1,104 +1,126 @@
 #include <os/log.h>
 #include <DriverKit/IOLib.h>
+#include <HIDDriverKit/HIDDriverKit.h>
 #include "XeneonShared.h"
+#include "XeneonProtocol.h"
 
 #define LOG(fmt, ...) os_log(OS_LOG_DEFAULT, "XeneonShared: " fmt, ##__VA_ARGS__)
 
 namespace {
-struct Pending { IOService *service; XeneonApplyUUID apply; };
-constexpr int kMaxPending = 8;
+// One entry per touch interface; a Xeneon Edge has at most two, so this leaves room for several.
+constexpr int kMaxServices = 16;
+struct Entry { IOService *service; OSString *uuid; };   // uuid: registered with (nullptr while pending)
 IOLock *gLock;
 OSString *gUUID;
-Pending gPending[kMaxPending];
-uint32_t gScaleX, gScaleY;
+Entry gPending[kMaxServices];
+Entry gRegistered[kMaxServices];
+uint64_t gScale;   // x << 32 | y, per mille; read on every report, so atomic rather than locked
+
+IOLock *lock()
+{
+    IOLock *l = __atomic_load_n(&gLock, __ATOMIC_ACQUIRE);
+    if (l) return l;
+    IOLock *mine = IOLockAlloc();
+    IOLock *expected = nullptr;
+    if (__atomic_compare_exchange_n(&gLock, &expected, mine, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return mine;
+    IOLockFree(mine);   // another service got there first
+    return expected;
 }
 
-void XeneonSharedInit(void)
+void setNumber(OSDictionary *d, const char *key, uint64_t v)
 {
-    if (!gLock) gLock = IOLockAlloc();
+    OSNumber *n = OSNumber::withNumber(v, 32);
+    if (n) { d->setObject(key, n); n->release(); }
 }
 
-OSString *XeneonCopyDisplayUUID(void)
+const char *className(IOService *svc, OSDictionary *props)
 {
-    XeneonSharedInit();
-    IOLockLock(gLock);
-    OSString *u = gUUID;
-    if (u) u->retain();
-    IOLockUnlock(gLock);
-    return u;
+    OSString *c = props ? OSDynamicCast(OSString, props->getObject("IOUserClass")) : nullptr;
+    return c ? c->getCStringNoCopy() : "touch service";
 }
 
-void XeneonSetDisplayUUID(OSString *uuid)
+// Sets displayUUID (if known) and registers the service. WindowServer reads displayUUID only now.
+void applyAndRegister(IOService *svc, OSString *uuid)
 {
-    XeneonSharedInit();
-    Pending todo[kMaxPending] = {};
-    IOLockLock(gLock);
-    bool changed = !gUUID || !gUUID->isEqualTo(uuid);
-    OSSafeReleaseNULL(gUUID);
-    gUUID = uuid;
-    gUUID->retain();
-    for (int i = 0; i < kMaxPending; i++) { todo[i] = gPending[i]; gPending[i] = {}; }
-    IOLockUnlock(gLock);
-    LOG("display UUID %{public}s%{public}s", uuid->getCStringNoCopy(), changed ? "" : " (unchanged)");
-    for (int i = 0; i < kMaxPending; i++) {
-        if (!todo[i].service) continue;
-        todo[i].apply(todo[i].service, uuid);
-        todo[i].service->release();
+    if (uuid) {
+        OSDictionary *d = OSDictionary::withCapacity(1);
+        if (d) { d->setObject("displayUUID", uuid); svc->SetProperties(d); d->release(); }
+    }
+    svc->RegisterService();
+    IOLockLock(lock());
+    for (int i = 0; i < kMaxServices; i++) {
+        if (gRegistered[i].service) continue;
+        svc->retain();
+        if (uuid) uuid->retain();
+        gRegistered[i] = {svc, uuid};
+        break;
+    }
+    IOLockUnlock(lock());
+
+    OSDictionary *p = nullptr;
+    svc->CopyProperties(&p);
+    OSString *v = p ? OSDynamicCast(OSString, p->getObject("XeneonVersion")) : nullptr;
+    LOG("%{public}s %{public}s registered for display %{public}s", className(svc, p),
+        v ? v->getCStringNoCopy() : "unknown", uuid ? uuid->getCStringNoCopy() : "(none: touch will not route)");
+    OSSafeReleaseNULL(p);
+}
+
+void removeFrom(Entry *list, IOService *svc)
+{
+    for (int i = 0; i < kMaxServices; i++) {
+        if (list[i].service != svc) continue;
+        OSSafeReleaseNULL(list[i].uuid);
+        list[i].service->release();
+        list[i] = {};
     }
 }
+} // namespace
 
-bool XeneonAddPending(IOService *service, XeneonApplyUUID apply)
+void XeneonReadPersonality(IOService *service, XeneonPersonality *out)
 {
-    XeneonSharedInit();
-    IOLockLock(gLock);
-    if (gUUID) { IOLockUnlock(gLock); return false; }
-    for (int i = 0; i < kMaxPending; i++) {
-        if (!gPending[i].service) {
-            service->retain();
-            gPending[i] = {service, apply};
-            break;
+    *out = {nullptr, 1000, 1000, false};
+    OSDictionary *mine = nullptr;
+    if (service->CopyProperties(&mine) != kIOReturnSuccess || !mine) return;
+    out->displayUUID = OSDynamicCast(OSString, mine->getObject("XeneonDisplayUUID"));
+    if (out->displayUUID) out->displayUUID->retain();
+    OSNumber *sx = OSDynamicCast(OSNumber, mine->getObject("XeneonScaleXPermille"));
+    OSNumber *sy = OSDynamicCast(OSNumber, mine->getObject("XeneonScaleYPermille"));
+    if (sx) out->scaleX = sx->unsigned32BitValue();
+    if (sy) out->scaleY = sy->unsigned32BitValue();
+    out->skipModeSwitch = mine->getObject("XeneonSkipModeSwitch") == kOSBooleanTrue;
+    mine->release();
+}
+
+void XeneonReleasePersonality(XeneonPersonality *p) { OSSafeReleaseNULL(p->displayUUID); }
+
+kern_return_t XeneonSetCommonProperties(IOService *service, bool advertiseTouchscreen)
+{
+    OSDictionary *props = OSDictionary::withCapacity(8);
+    OSDictionary *surface = OSDictionary::withCapacity(2);
+    if (!props || !surface) { OSSafeReleaseNULL(props); OSSafeReleaseNULL(surface); return kIOReturnNoMemory; }
+    props->setObject(kIOHIDEventDriverHandlesReport, kOSBooleanTrue);
+    props->setObject("DisplayIntegrated", kOSBooleanTrue);
+    // Measured active area (the controller's descriptor claims 217 x 91 mm).
+    setNumber(surface, "Width", (uint64_t)XT_PANEL_WIDTH_MM << 16);
+    setNumber(surface, "Height", (uint64_t)XT_PANEL_HEIGHT_MM << 16);
+    props->setObject(kIOHIDSurfaceDimensionsKey, surface);
+    surface->release();
+    if (advertiseTouchscreen) {
+        setNumber(props, "PrimaryUsagePage", kHIDPage_Digitizer);
+        setNumber(props, "PrimaryUsage", kHIDUsage_Dig_TouchScreen);
+        OSDictionary *pair = OSDictionary::withCapacity(2);
+        OSArray *pairs = OSArray::withCapacity(1);
+        if (pair && pairs) {
+            setNumber(pair, "DeviceUsagePage", kHIDPage_Digitizer);
+            setNumber(pair, "DeviceUsage", kHIDUsage_Dig_TouchScreen);
+            pairs->setObject(pair);
+            props->setObject("DeviceUsagePairs", pairs);
         }
+        OSSafeReleaseNULL(pair); OSSafeReleaseNULL(pairs);
     }
-    IOLockUnlock(gLock);
-    LOG("touch service waiting for the display UUID from the app");
-    return true;
-}
-
-void XeneonRemovePending(IOService *service)
-{
-    XeneonSharedInit();
-    IOService *drop = nullptr;
-    IOLockLock(gLock);
-    for (int i = 0; i < kMaxPending; i++)
-        if (gPending[i].service == service) { drop = service; gPending[i] = {}; }
-    IOLockUnlock(gLock);
-    if (drop) drop->release();
-}
-
-void XeneonSetScale(uint32_t x, uint32_t y)
-{
-    XeneonSharedInit();
-    IOLockLock(gLock);
-    gScaleX = x; gScaleY = y;
-    IOLockUnlock(gLock);
-    LOG("scale %u/%u per mille", x, y);
-}
-
-void XeneonGetScale(uint32_t *x, uint32_t *y)
-{
-    XeneonSharedInit();
-    IOLockLock(gLock);
-    *x = gScaleX; *y = gScaleY;
-    IOLockUnlock(gLock);
-}
-
-void XeneonRegisterWhenKnown(IOService *service, OSString *fallbackUUID, XeneonApplyUUID apply)
-{
-    OSString *u = XeneonCopyDisplayUUID();
-    if (!u && fallbackUUID) { u = fallbackUUID; u->retain(); }
-    if (!u && XeneonAddPending(service, apply)) return;
-    if (!u) u = XeneonCopyDisplayUUID();   // arrived between the two checks
-    if (u) { apply(service, u); u->release(); }
+    kern_return_t ret = service->SetProperties(props);
+    props->release();
+    return ret;
 }
 
 void XeneonCreateConfigNub(IOService *touchService)
@@ -107,4 +129,64 @@ void XeneonCreateConfigNub(IOService *touchService)
     kern_return_t r = touchService->Create(touchService, "XeneonConfigNubProperties", &nub);
     if (r != kIOReturnSuccess) LOG("config nub create failed 0x%x", r);
     OSSafeReleaseNULL(nub);
+}
+
+void XeneonRegisterWhenKnown(IOService *service, OSString *fallbackUUID)
+{
+    IOLockLock(lock());
+    OSString *u = gUUID ? gUUID : fallbackUUID;
+    if (u) { u->retain(); IOLockUnlock(lock()); applyAndRegister(service, u); u->release(); return; }
+    for (int i = 0; i < kMaxServices; i++) {
+        if (gPending[i].service) continue;
+        service->retain();
+        gPending[i] = {service, nullptr};
+        IOLockUnlock(lock());
+        LOG("touch service waiting for the display UUID from the app");
+        return;
+    }
+    IOLockUnlock(lock());
+    LOG("pending list full: registering without a display UUID");
+    applyAndRegister(service, nullptr);
+}
+
+void XeneonServiceStopped(IOService *service)
+{
+    IOLockLock(lock());
+    removeFrom(gPending, service);
+    removeFrom(gRegistered, service);
+    IOLockUnlock(lock());
+}
+
+bool XeneonSetDisplayUUID(OSString *uuid)
+{
+    IOService *todo[kMaxServices] = {};
+    IOLockLock(lock());
+    bool changed = !gUUID || !gUUID->isEqualTo(uuid);
+    if (changed) { OSSafeReleaseNULL(gUUID); gUUID = uuid; gUUID->retain(); }
+    for (int i = 0; i < kMaxServices; i++) { todo[i] = gPending[i].service; gPending[i] = {}; }
+    bool stale = false;
+    for (int i = 0; i < kMaxServices; i++)
+        if (gRegistered[i].service && (!gRegistered[i].uuid || !gRegistered[i].uuid->isEqualTo(uuid))) stale = true;
+    IOLockUnlock(lock());
+    if (changed) LOG("display UUID %{public}s", uuid->getCStringNoCopy());
+    if (stale) LOG("a touch service is registered for another display; it needs to reconnect");
+    for (int i = 0; i < kMaxServices; i++) {
+        if (!todo[i]) continue;
+        applyAndRegister(todo[i], uuid);
+        todo[i]->release();
+    }
+    return stale;
+}
+
+void XeneonSetScale(uint32_t x, uint32_t y)
+{
+    uint64_t v = (uint64_t)x << 32 | y;
+    if (__atomic_exchange_n(&gScale, v, __ATOMIC_RELAXED) != v) LOG("scale %u/%u per mille", x, y);
+}
+
+void XeneonCurrentScale(const XeneonPersonality &p, uint32_t *x, uint32_t *y)
+{
+    uint64_t v = __atomic_load_n(&gScale, __ATOMIC_RELAXED);
+    uint32_t ax = (uint32_t)(v >> 32), ay = (uint32_t)v;
+    if (ax && ay) { *x = ax; *y = ay; } else { *x = p.scaleX; *y = p.scaleY; }
 }

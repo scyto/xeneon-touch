@@ -10,7 +10,6 @@ kern_return_t IMPL(XeneonConfig, Start)
 {
     kern_return_t ret = Start(provider, SUPERDISPATCH);
     if (ret != kIOReturnSuccess) return ret;
-    XeneonSharedInit();
     // XeneonVersion comes from the personality (stamped at build time: v1.2.3 or dev-<sha>).
     OSDictionary *props = nullptr;
     const char *version = "unknown";
