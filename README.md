@@ -30,7 +30,7 @@ See [docs/how-it-works.md](docs/how-it-works.md).
 ## Requirements
 
 - macOS 27 on Apple silicon.
-- macOS's external touchscreen support turned on (a hidden setting; the app turns it on, Install step 3).
+- macOS's external touchscreen support turned on (a hidden setting; the app turns it on, Install step 3; manual steps in [docs/how-it-works.md](docs/how-it-works.md#turning-on-touchscreen-support-by-hand)).
 - For 10-finger touch (dual cables): a [Waveshare RP2350-USB-A](https://www.waveshare.com/wiki/RP2350-USB-A), a USB-C to USB-A
   adapter, and an HDMI cable.
 
@@ -77,17 +77,6 @@ placeholder EDID; the app recovers it within about 30 seconds.
 > **Early builds:** until Apple approves this project's driver entitlements, releases are development-signed
 > and install only on Macs registered to the developer's team. To try it now, build it on a paid Apple Developer
 > account you own (see Build). Watch Releases for a Developer ID build.
-
-### Turning on touchscreen support by hand
-
-The app's **Turn On** button does this:
-
-```
-sudo mkdir -p /Library/Preferences/FeatureFlags/Domain
-sudo /usr/libexec/PlistBuddy -c 'Add :SupportExternalTouchscreen dict' -c 'Add :SupportExternalTouchscreen:Enabled bool true' /Library/Preferences/FeatureFlags/Domain/backboardd.plist
-```
-
-**Turn Off** deletes the `SupportExternalTouchscreen` key. Both need a restart.
 
 ## Multi-touch bridge
 

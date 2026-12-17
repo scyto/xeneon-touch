@@ -30,6 +30,17 @@ Other rules found the hard way:
 - WindowServer maps the touch range 0–1 onto the display's **native** mode, not the mode in use.
 - Display rotation is handled by macOS.
 
+### Turning on touchscreen support by hand
+
+The app's **Turn On** button does this:
+
+```
+sudo mkdir -p /Library/Preferences/FeatureFlags/Domain
+sudo /usr/libexec/PlistBuddy -c 'Add :SupportExternalTouchscreen dict' -c 'Add :SupportExternalTouchscreen:Enabled bool true' /Library/Preferences/FeatureFlags/Domain/backboardd.plist
+```
+
+**Turn Off** deletes the `SupportExternalTouchscreen` key. Both need a restart.
+
 ## The resolution problem
 
 Over USB-C the Xeneon Edge's EDID describes a 16:9 TV: 34 × 20 cm, CTA TV modes (480p to 1080p), underscan. macOS
