@@ -93,7 +93,9 @@ enum Versions {
         let s = IOServiceGetMatchingService(kIOMainPortDefault, m)
         guard s != 0 else { return nil }
         defer { IOObjectRelease(s) }
+        // Builds before version stamping have no label: report that rather than "not running".
         return IORegistryEntryCreateCFProperty(s, "XeneonVersion" as CFString, nil, 0)?.takeRetainedValue() as? String
+            ?? "older build (restart to load the new one)"
     }
 
     // The bridge firmware's label, carried in its USB serial number string.
