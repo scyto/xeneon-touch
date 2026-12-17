@@ -108,7 +108,7 @@ enum Versions {
 }
 
 // Display override that makes macOS treat 2560x720 as the Xeneon Edge's native and default mode
-// (the Edge's USB-C EDID claims 1920x1080). Same keys BetterDisplay writes.
+// (the Xeneon Edge's USB-C EDID claims 1920x1080). Same keys BetterDisplay writes.
 enum DisplayFix {
     static let dir = "/Library/Displays/Contents/Resources/Overrides/DisplayVendorID-e58"
     static let path = dir + "/DisplayProductID-ed00"
@@ -142,13 +142,13 @@ enum DisplayFix {
             if let e = runAsAdmin("mkdir -p '\(dir)' && cp '\(tmp.path)' '\(path)' && chown root:wheel '\(path)' && chmod 644 '\(path)'") {
                 return "Display fix failed: \(e)"
             }
-            return "Display fix installed. Unplug and replug the Xeneon (or restart), then pick 2560 x 720 in Displays."
+            return "Display fix installed. Unplug and replug the Xeneon Edge (or restart), then pick 2560 x 720 in Displays."
         } catch { return "Display fix failed: \(error.localizedDescription)" }
     }
 
     static func remove() -> String {
         if let e = runAsAdmin("rm -f '\(path)'") { return "Remove failed: \(e)" }
-        return "Display fix removed. Unplug and replug the Xeneon (or restart)."
+        return "Display fix removed. Unplug and replug the Xeneon Edge (or restart)."
     }
 }
 
@@ -287,7 +287,7 @@ private struct SettingsView: View {
             } header: {
                 Text("Touch driver")
             } footer: {
-                Text("After installing, replug the Xeneon's touch cable (or the Pico bridge).").font(.caption)
+                Text("After installing, replug the Xeneon Edge's touch cable (or the Pico bridge).").font(.caption)
             }
             Section {
                 LabeledContent("Resolution fix", value: fixInstalled ? "Installed" : "Not installed")
@@ -299,7 +299,7 @@ private struct SettingsView: View {
             } header: {
                 Text("Display")
             } footer: {
-                Text("Over USB-C the Xeneon tells macOS it is 1920 × 1080. The fix makes 2560 × 720 its native and default mode. Not needed over HDMI. Asks for your password.").font(.caption)
+                Text("Over USB-C the Xeneon Edge tells macOS it is 1920 × 1080. The fix makes 2560 × 720 its native and default mode. Not needed over HDMI. Asks for your password.").font(.caption)
             }
             Section("Versions") {
                 LabeledContent("App", value: Installer.appLabel)
@@ -308,7 +308,7 @@ private struct SettingsView: View {
             }
             Section("General") {
                 Toggle("Start at login", isOn: Binding(get: { agent.startAtLogin }, set: { agent.setStartAtLogin($0) }))
-                Text("Keeps touch configured and recovers the Xeneon's HDMI input automatically.").font(.caption).foregroundStyle(.secondary)
+                Text("Keeps touch configured and recovers the Xeneon Edge's HDMI input automatically.").font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

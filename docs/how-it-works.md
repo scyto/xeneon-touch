@@ -4,7 +4,7 @@ Findings behind the design, for anyone extending this or porting it.
 
 ## The hardware
 
-The Edge is two devices on one USB-C port, behind an internal USB hub (`1a40:0801`):
+The Xeneon Edge is two devices on one USB-C port, behind an internal USB hub (`1a40:0801`):
 
 | Device | USB ID | Role |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ only if the HID event service carries a `displayUUID` property naming the screen
 logs `digitizer service has no usable displayUUID property` and ignores the device.
 
 WindowServer reads `displayUUID` once, when the service registers. Setting it later has no effect. So the
-driver waits for the app to send the Edge's CoreGraphics display UUID, then registers.
+driver waits for the app to send the Xeneon Edge's CoreGraphics display UUID, then registers.
 
 Other rules found the hard way:
 
@@ -32,7 +32,7 @@ Other rules found the hard way:
 
 ## The resolution problem
 
-Over USB-C the Edge's EDID describes a 16:9 TV: 34 × 20 cm, CTA TV modes (480p to 1080p), underscan. macOS
+Over USB-C the Xeneon Edge's EDID describes a 16:9 TV: 34 × 20 cm, CTA TV modes (480p to 1080p), underscan. macOS
 picks 1920 × 1080 as native. Touch then maps to a 1920 × 1080 area and the right quarter of the screen loses
 touch. Over HDMI the EDID is correct (36 × 11 cm, 2560 × 720 native).
 
@@ -47,11 +47,11 @@ Both EDIDs, serial numbers removed, are in [edid/](edid/).
 
 ## HDMI placeholder EDID
 
-After the Edge loses power, its HDMI input comes up with a placeholder EDID (vendor `4F2E` "SYN", product
+After the Xeneon Edge loses power, its HDMI input comes up with a placeholder EDID (vendor `4F2E` "SYN", product
 `3000`, shown as "Non-PnP", max 1024 × 768) until HDMI is replugged.
 
 Recovery without replugging, over DDC/CI: set input (VCP `0x60`) to DisplayPort (`0x0F`), wait 5 s, set it
-back to HDMI (`0x11`), then wait. The Edge acts about 10 s later, re-initialises HDMI, and macOS reads the real
+back to HDMI (`0x11`), then wait. The Xeneon Edge acts about 10 s later, re-initialises HDMI, and macOS reads the real
 EDID. Reconnecting the display in software during that window breaks it. Acting within ~10 s of power-up
 doesn't work either. The app waits 10 s, then tries up to three times.
 

@@ -1,17 +1,17 @@
 # Xeneon Touch Bridge
 
 Firmware for a [Waveshare RP2350-USB-A](https://www.waveshare.com/wiki/RP2350-USB-A). The board sits on the
-Edge's touch cable and unlocks multi-touch.
+Xeneon Edge's touch cable and unlocks multi-touch.
 
-It connects to the Edge's touch controller without reading its string descriptors, sends the multi-touch
+It connects to the Xeneon Edge's touch controller without reading its string descriptors, sends the multi-touch
 switch, and presents the same touch digitizer to the Mac as "Xeneon Touch Bridge". Why this is needed:
 [../docs/how-it-works.md](../docs/how-it-works.md#the-multi-touch-lock).
 
 ## Wiring
 
-- Edge USB-C touch port → USB-C to USB-A adapter → board's **USB-A** port.
+- Xeneon Edge USB-C touch port → USB-C to USB-A adapter → board's **USB-A** port.
 - Board's **USB-C** → Mac.
-- Video over HDMI. The Edge's USB-C port carries touch only in this setup.
+- Video over HDMI. The Xeneon Edge's USB-C port carries touch only in this setup.
 
 ## Flash
 
@@ -45,7 +45,7 @@ Send `MODE` to resend the multi-touch switch by hand.
 
 ## Behaviour
 
-- Supports the Edge's internal USB hub. Plugging the Edge into a running board works.
+- Supports the Xeneon Edge's internal USB hub. Plugging the Xeneon Edge into a running board works.
 - Polls only the touch controller's digitizer and mouse interfaces.
 - Retries after a failed USB transfer instead of stopping.
 - If reports stop for 150 ms with fingers down, sends a lift so macOS keeps no stuck touches.

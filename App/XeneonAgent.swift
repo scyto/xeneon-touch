@@ -5,12 +5,12 @@ import IOKit
 import ServiceManagement
 
 // Keeps the driver configured for whichever Xeneon Edge is connected:
-//  - tells the driver the Xeneon's display UUID (WindowServer needs it to route touch to that screen)
+//  - tells the driver the Xeneon Edge's display UUID (WindowServer needs it to route touch to that screen)
 //  - tells the driver how to scale touch (macOS maps touch onto the display's *native* mode, which is
 //    1920x1080 over USB-C without the display fix, 2560x720 over HDMI or with the fix)
-//  - recovers the Xeneon when its HDMI input comes up with a placeholder EDID after a power cycle
+//  - recovers the Xeneon Edge when its HDMI input comes up with a placeholder EDID after a power cycle
 final class XeneonAgent: ObservableObject {
-    @Published var status = "Looking for the Xeneon…"
+    @Published var status = "Looking for the Xeneon Edge…"
     @Published var recoveryStatus = ""
     @Published var touch = ""
     enum Health { case ok, attention, off }
@@ -98,7 +98,7 @@ final class XeneonAgent: ObservableObject {
         onlineDisplays().contains { CGDisplayVendorNumber($0) == placeholderVendor && CGDisplayModelNumber($0) == placeholderProduct }
     }
 
-    // A Xeneon touch controller is attached, directly (27C0:0859) or through the Pico bridge (CAFE:4E58).
+    // A Xeneon Edge touch controller is attached, directly (27C0:0859) or through the Pico bridge (CAFE:4E58).
     static func touchControllerPresent() -> Bool {
         for (v, p) in [(0x27C0, 0x0859), (0xCAFE, 0x4E58)] {
             let m = IOServiceMatching("IOUSBHostDevice") as NSMutableDictionary
@@ -153,7 +153,7 @@ final class XeneonAgent: ObservableObject {
         if Self.placeholderPresent() && Self.touchControllerPresent() { recoverPlaceholder() }
         defer { updateHealth() }
         guard let x = Self.xeneon() else { status = Self.placeholderPresent() ? "Connected with a placeholder EDID (recovering)." : "Not connected."; return }
-        // The Xeneon is back with its real EDID: drop any stale recovery warning.
+        // The Xeneon Edge is back with its real EDID: drop any stale recovery warning.
         if !recovering && recoveryStatus.hasPrefix("Recovery didn't take") { recoveryStatus = "" }
 
         let r1 = withConfigConnection { conn in
@@ -183,36 +183,36 @@ final class XeneonAgent: ObservableObject {
 
     // MARK: - HDMI placeholder-EDID recovery
 
-    // After losing USB-C power the Xeneon's HDMI input boots with a placeholder EDID ("Non-PnP", 1024x768)
+    // After losing USB-C power the Xeneon Edge's HDMI input boots with a placeholder EDID ("Non-PnP", 1024x768)
     // until it is re-initialised. Switching its input to USB-C and back over DDC does that: wait ~5 s on the
-    // other input, switch back, and the Xeneon re-appears with its real EDID about 10 s later. Don't touch the
+    // other input, switch back, and the Xeneon Edge re-appears with its real EDID about 10 s later. Don't touch the
     // display during that window.
     func recoverPlaceholder() {
         guard !recovering, Date().timeIntervalSince(lastRecovery) > 60 else { return }
         recovering = true
         lastRecovery = Date()
-        recoveryStatus = "Xeneon came up with a placeholder EDID: re-initialising its HDMI input…"
+        recoveryStatus = "Xeneon Edge came up with a placeholder EDID: re-initialising its HDMI input…"
         DispatchQueue.global().async {
-            // Give the Xeneon time to finish booting after a power cycle before poking it; an attempt made
+            // Give the Xeneon Edge time to finish booting after a power cycle before poking it; an attempt made
             // while it is still starting up doesn't take. Retry a few times.
             Thread.sleep(forTimeInterval: 10)
             var attempts = 0, ok = (false, false)
             while attempts < 3 && Self.placeholderPresent() {
                 attempts += 1
                 guard let av = DDC.serviceForEDID(vendor: Self.placeholderVendor, product: Self.placeholderProduct) else { break }
-                DispatchQueue.main.async { self.recoveryStatus = "Placeholder EDID: re-initialising the Xeneon's HDMI input (attempt \(attempts))…" }
+                DispatchQueue.main.async { self.recoveryStatus = "Placeholder EDID: re-initialising the Xeneon Edge's HDMI input (attempt \(attempts))…" }
                 let a = DDC.write(av, vcp: 0x60, value: 0x0F)   // input: DisplayPort / USB-C
                 Thread.sleep(forTimeInterval: 5)
                 let b = DDC.write(av, vcp: 0x60, value: 0x11)   // input: HDMI 1
                 ok = (a, b)
-                // The Xeneon acts on the switch ~10 s later and re-appears with its real EDID; leave it alone.
+                // The Xeneon Edge acts on the switch ~10 s later and re-appears with its real EDID; leave it alone.
                 for _ in 0..<25 where Self.placeholderPresent() { Thread.sleep(forTimeInterval: 1) }
             }
             DispatchQueue.main.async {
                 self.recovering = false
                 self.recoveryStatus = Self.placeholderPresent()
                     ? "Recovery didn't take after \(attempts) attempts (DDC \(ok.0)/\(ok.1)). Replug the HDMI cable."
-                    : "Recovered the Xeneon's HDMI EDID at \(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short))."
+                    : "Recovered the Xeneon Edge's HDMI EDID at \(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short))."
                 self.refresh()
             }
         }
