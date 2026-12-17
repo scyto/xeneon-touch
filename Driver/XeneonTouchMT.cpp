@@ -15,13 +15,14 @@ static constexpr uint32_t kSlots = 10;
 static constexpr uint32_t kMaxX = 16383;
 static constexpr uint32_t kMaxY = 9599;
 
-struct Contact { bool down; IOFixed x; IOFixed y; };
+struct Contact { bool down; IOFixed x; IOFixed y; uint32_t ident; };
 
 struct XeneonTouchMT_IVars {
     IOHIDInterface *interface;
     uint32_t scaleX, scaleY;     // per-mille, see Info.plist
     Contact contacts[16];        // indexed by contact id (4 bits)
     uint32_t reports;
+    uint32_t nextIdent;          // fresh identifier per touch, so a quick lift + retouch is a new finger
 };
 
 bool XeneonTouchMT::init()
@@ -128,8 +129,9 @@ void XeneonTouchMT::handleReport(uint64_t timestamp, uint8_t *report, uint32_t r
     if (count > kSlots) count = kSlots;
     if (ivars->reports++ < 3) LOG("multi-touch report, %u contacts", count);
 
-    IOHIDDigitizerTouchData touches[kSlots] = {};
+    IOHIDDigitizerTouchData touches[16] = {};
     uint32_t n = 0;
+    bool seen[16] = {};
     for (uint32_t i = 0; i < count; i++) {
         const uint8_t *c = report + 1 + i * 5;
         bool down = c[0] & 1;
@@ -138,17 +140,36 @@ void XeneonTouchMT::handleReport(uint64_t timestamp, uint8_t *report, uint32_t r
         if (rx > kMaxX) rx = kMaxX;
         if (ry > kMaxY) ry = kMaxY;
         Contact &st = ivars->contacts[id];
+        if (seen[id]) continue;
+        seen[id] = true;
+        if (!down && !st.down) continue;          // repeated lift for a finger already up
+        if (down && !st.down) {                   // new finger: new identifier
+            if (++ivars->nextIdent == 0) ivars->nextIdent = 1;
+            st.ident = ivars->nextIdent;
+        }
         IOFixed x = down ? (IOFixed)(((uint64_t)rx << 16) * ivars->scaleX / 1000 / kMaxX) : st.x;
         IOFixed y = down ? (IOFixed)(((uint64_t)ry << 16) * ivars->scaleY / 1000 / kMaxY) : st.y;
 
         IOHIDDigitizerTouchData &t = touches[n++];
-        t.identifier = id + 1;
+        t.identifier = st.ident;
         t.x = x; t.y = y;
         t.inRange = down; t.touch = down; t.touchValid = 1;
         t.touchChanged = (down != st.down);
         t.rangeChanged = t.touchChanged;
         t.positionChanged = (x != st.x || y != st.y);
         st.down = down; st.x = x; st.y = y;
+    }
+    // A finger that was down but is missing from this report has lifted without a lift entry: lift it,
+    // otherwise macOS keeps a stuck touch.
+    for (uint32_t id = 0; id < 16 && n < 16; id++) {
+        Contact &st = ivars->contacts[id];
+        if (!st.down || seen[id]) continue;
+        IOHIDDigitizerTouchData &t = touches[n++];
+        t.identifier = st.ident;
+        t.x = st.x; t.y = st.y;
+        t.inRange = 0; t.touch = 0; t.touchValid = 1;
+        t.touchChanged = 1; t.rangeChanged = 1;
+        st.down = false;
     }
     if (n) dispatchDigitizerTouchEvent(timestamp, touches, n);
 }
