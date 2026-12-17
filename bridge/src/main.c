@@ -68,22 +68,38 @@ int bridge_printf(const char *fmt, ...)
 }
 
 // Firmware update without the BOOT button. Any program on the Mac can write to the serial port, so the BOOT command
-// only arms the update: it reboots into the UF2 bootloader once someone holds BOOT_FINGERS fingers on the Xeneon Edge
-// for BOOT_HOLD_MS within BOOT_ARM_MS. A program can't touch the screen, so a person must be there.
+// only arms the update: it reboots into the UF2 bootloader once someone holds BOOT_FINGERS fingers still on the
+// Xeneon Edge for BOOT_HOLD_MS within BOOT_ARM_MS. The bridge counts fingers from the controller's own reports, which
+// nothing on the Mac can produce, so a person must be there. While armed, touch is not forwarded: the screen goes
+// dead, so an unexpected arm is obvious, and no app can lead someone into the hold.
 #define BOOT_FINGERS 5
 #define BOOT_HOLD_MS 3000
 #define BOOT_ARM_MS 15000
+#define BOOT_STILL_TOLERANCE 300   // raw units (of 16383 / 9599): about 50 px
 static volatile uint64_t boot_armed_until_us;   // 0 = not armed (core 0 sets, core 1 reads)
 static volatile bool boot_confirmed;            // core 1 sets, core 0 acts
 static absolute_time_t boot_hold_start;
 static bool boot_holding;
+static uint8_t boot_hold_report[64];
+
+static bool boot_armed(void)
+{
+    uint64_t until = boot_armed_until_us;
+    return until && time_us_64() <= until;
+}
 
 static void check_boot_confirmation(const uint8_t *r, uint8_t len)
 {
     uint64_t until = boot_armed_until_us;
     if (!until || time_us_64() > until) { boot_holding = false; return; }
     if (report_tip_count(r, len) < BOOT_FINGERS) { boot_holding = false; return; }
-    if (!boot_holding) { boot_holding = true; boot_hold_start = get_absolute_time(); return; }
+    if (boot_holding && !report_fingers_still(boot_hold_report, r, len, BOOT_STILL_TOLERANCE)) boot_holding = false;
+    if (!boot_holding) {
+        boot_holding = true;
+        boot_hold_start = get_absolute_time();
+        memcpy(boot_hold_report, r, len > sizeof boot_hold_report ? sizeof boot_hold_report : len);
+        return;
+    }
     if (absolute_time_diff_us(boot_hold_start, get_absolute_time()) >= BOOT_HOLD_MS * 1000) boot_confirmed = true;
 }
 
@@ -246,10 +262,15 @@ void tuh_hid_report_received_cb(uint8_t daddr, uint8_t idx, const uint8_t *repor
         if (count_0d++ < 3) blog("first 0x0D reports arriving (%u bytes, %u contacts)\r\n", len, report[len - 1]);
         report_msg_t m = {.len = (uint8_t)(len > sizeof m.data ? sizeof m.data : len)};
         memcpy(m.data, report, m.len);
+        if (boot_armed()) {
+            // Update armed: count the fingers here, but don't pass touch to the Mac.
+            check_boot_confirmation(m.data, m.len);
+            tuh_hid_receive_report(daddr, idx);
+            return;
+        }
         if (!queue_try_add(&report_q, &m)) count_dropped++;
         last_report = m;
         last_had_tip = report_any_tip(m.data, m.len);
-        check_boot_confirmation(m.data, m.len);
         last_report_at = get_absolute_time();
     } else if (idx == mouse_idx && daddr == mouse_addr) {
         // Mouse-mode report: the controller has dropped out of multi-touch (e.g. the monitor reset it).
@@ -308,7 +329,7 @@ static void run_command(const char *line)
     if (strcmp(line, "BOOT") == 0) {
         boot_confirmed = false;
         boot_armed_until_us = time_us_64() + BOOT_ARM_MS * 1000ull;
-        blog("update armed: hold %d fingers on the Xeneon Edge for %d s within %d s\r\n", BOOT_FINGERS,
+        blog("update armed (touch paused): hold %d fingers still on the Xeneon Edge for %d s within %d s\r\n", BOOT_FINGERS,
              BOOT_HOLD_MS / 1000, BOOT_ARM_MS / 1000);
     } else if (strcmp(line, "MODE") == 0) {
         reswitch_requested = true;   // handled on core 1
@@ -363,7 +384,7 @@ int main(void)
         }
         if (boot_armed_until_us && time_us_64() > boot_armed_until_us) {
             boot_armed_until_us = 0;
-            blog("update not confirmed in time: disarmed\r\n");
+            blog("update not confirmed in time: disarmed, touch resumed\r\n");
         }
 
         if (!have_pending) have_pending = queue_try_remove(&report_q, &pending);

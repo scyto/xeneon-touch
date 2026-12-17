@@ -21,14 +21,14 @@ switch, and presents the same touch digitizer to the Mac as "Xeneon Touch Bridge
 To update later without the button:
 
 1. Find the bridge's serial port: `ls /dev/cu.usbmodem*` (unplug the bridge and compare if there are several).
-2. Send `BOOT` to it, then within 15 s hold five fingers on the Xeneon Edge for 3 s. The board restarts as `RP2350`.
+2. Send `BOOT` to it. Touch pauses. Within 15 s, hold five fingers still on the Xeneon Edge for 3 s. The board restarts as `RP2350`.
 3. Copy the new file onto it.
 
 ```
 printf 'BOOT\n' > /dev/cu.usbmodemXXXX
 ```
 
-The finger hold is there because any program on the Mac can write to the serial port; without it, any program could replace the firmware.
+Any program on the Mac can write to the serial port, so `BOOT` alone only arms the update. The bridge counts the fingers from the touch controller's own reports, which nothing on the Mac can produce. Touch pauses while armed, so an update you didn't start is obvious, and no app can lead you into the hold.
 
 ## Log
 
