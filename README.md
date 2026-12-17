@@ -13,7 +13,7 @@ Not affiliated with Corsair.
 | --- | --- | --- |
 | Driver | `Driver/` | DriverKit driver. Presents the Xeneon Edge's touch controller to macOS as a touchscreen. |
 | App | `App/` | Menu bar app. Installs the driver, keeps it configured, fixes the USB-C resolution, recovers the HDMI input. |
-| Bridge | `bridge/` | Firmware for a $10 RP2350 board on the touch cable. Unlocks multi-touch. |
+| Bridge | `bridge/` | Firmware for a $10 RP2350 board that sits between the Xeneon Edge's USB-C cable and the Mac. Unlocks multi-touch. |
 | Tools | `tools/` | Diagnostics and a multi-touch demo. |
 
 ## Setups
@@ -42,7 +42,7 @@ See [docs/how-it-works.md](docs/how-it-works.md).
 3. Under macOS, click **Turn On** for external touchscreen support, then restart the Mac.
 4. Click **Install or Update** under Touch driver. Approve it in System Settings › General › Login Items &
    Extensions › Driver Extensions.
-5. Replug the Xeneon Edge's touch cable (or the bridge).
+5. Unplug the Xeneon Edge's USB-C cable (or the Pico bridge) from the Mac and plug it back in.
 6. Turn on **Start at login**. The app must run for touch to work.
 7. Single-cable setup only: click **Install** under Display, then replug the Xeneon Edge and choose 2560 × 720 in
    System Settings › Displays.
@@ -67,7 +67,7 @@ sudo /usr/libexec/PlistBuddy -c 'Add :SupportExternalTouchscreen dict' -c 'Add :
 1. Hold **BOOT** on the RP2350-USB-A and plug its USB-C into the Mac. A drive named `RP2350` appears.
 2. Copy `xeneon_bridge.uf2` from the release onto it. The board restarts as "Xeneon Touch Bridge".
 3. Connect video over HDMI.
-4. Plug the Xeneon Edge's USB-C touch port into the board's USB-A port, then the board's USB-C into the Mac.
+4. Connect the Xeneon Edge's USB-C cable to the board's USB-A port (with a USB-C to USB-A adapter), then the board's USB-C port to the Mac.
 
 Details, updates and the serial log: [bridge/README.md](bridge/README.md).
 

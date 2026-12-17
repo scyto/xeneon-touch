@@ -1,7 +1,7 @@
 # Xeneon Touch Bridge
 
 Firmware for a [Waveshare RP2350-USB-A](https://www.waveshare.com/wiki/RP2350-USB-A). The board sits on the
-Xeneon Edge's touch cable and unlocks multi-touch.
+Xeneon Edge's USB-C cable and the Mac, and unlocks multi-touch.
 
 It connects to the Xeneon Edge's touch controller without reading its string descriptors, sends the multi-touch
 switch, and presents the same touch digitizer to the Mac as "Xeneon Touch Bridge". Why this is needed:
@@ -9,7 +9,7 @@ switch, and presents the same touch digitizer to the Mac as "Xeneon Touch Bridge
 
 ## Wiring
 
-- Xeneon Edge USB-C touch port → USB-C to USB-A adapter → board's **USB-A** port.
+- Xeneon Edge's USB-C cable → USB-C to USB-A adapter → board's **USB-A** port.
 - Board's **USB-C** → Mac.
 - Video over HDMI. The Xeneon Edge's USB-C port carries touch only in this setup.
 
