@@ -57,7 +57,15 @@ static void applyDisplayUUID(IOService *svc, OSString *uuid)
     svc->SetProperties(d);
     d->release();
     svc->RegisterService();
-    os_log(OS_LOG_DEFAULT, "%{public}s registered for display %{public}s", "XeneonTouch", uuid->getCStringNoCopy());
+    OSDictionary *p = nullptr;
+    const char *version = "unknown";
+    if (svc->CopyProperties(&p) == kIOReturnSuccess && p) {
+        OSString *v = OSDynamicCast(OSString, p->getObject("XeneonVersion"));
+        if (v) version = v->getCStringNoCopy();
+    }
+    os_log(OS_LOG_DEFAULT, "%{public}s %{public}s registered for display %{public}s", "XeneonTouch", version,
+           uuid->getCStringNoCopy());
+    OSSafeReleaseNULL(p);
 }
 
 static void registerWhenDisplayKnown(IOService *svc, OSString *fallback)
@@ -118,6 +126,7 @@ kern_return_t IMPL(XeneonTouch, Start)
     if (ivars->fakeTwo)
         LOG("fake two-finger mode ON (%{public}s)", ivars->fakeMode == 1 ? "parallel: B = x+0.08, same y" : "mirror: B = 1-x, 1-y");
 
+    XeneonCreateConfigNub(this);
     registerWhenDisplayKnown(this, personalityUUID);
     OSSafeReleaseNULL(personalityUUID);
     LOG("started");

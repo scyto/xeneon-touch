@@ -3,7 +3,7 @@
 
 #include <DriverKit/IOService.iig>
 
-// Always-present service (matches IOUserResources) that the app opens to configure the driver.
+// Per-device service (child of a touch service) that the app opens to configure the driver.
 class XeneonConfig : public IOService
 {
 public:

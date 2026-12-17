@@ -1,0 +1,50 @@
+name: Dev build
+
+# Every push to dev publishes a rolling pre-release tagged "dev", labelled with the commit (dev-<sha>).
+# Same pipeline as Release: firmware on GitHub Linux, app and driver signed on the self-hosted Mac.
+
+on:
+  push:
+    branches: [dev]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE', 'THIRD_PARTY_NOTICES.txt']
+
+concurrency: { group: dev-build, cancel-in-progress: true }
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib cmake ninja-build
+      - run: bridge/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: firmware, path: bridge/build-ci/xeneon_bridge.uf2 }
+
+  app:
+    runs-on: [self-hosted, macOS]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Build
+        run: |
+          LABEL=$(scripts/version.sh label)
+          scripts/build-app.sh -configuration Release -archivePath build/XeneonTouch.xcarchive archive
+          ditto -c -k --keepParent build/XeneonTouch.xcarchive/Products/Applications/XeneonTouch.app "build/XeneonTouch-$LABEL.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: "build/XeneonTouch-*.zip" }
+
+  publish:
+    needs: [firmware, app]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Replace the rolling dev pre-release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          SHA=${GITHUB_SHA::7}
+          gh release delete dev --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create dev dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Dev build dev-$SHA" --notes "Latest dev branch build (dev-$SHA). Development-signed; for testing."

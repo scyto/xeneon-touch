@@ -15,39 +15,11 @@
 	<key>CFBundlePackageType</key>
 	<string>DEXT</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>15</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>IOKitPersonalities</key>
 	<dict>
-		<key>XeneonConfig</key>
-		<dict>
-			<key>CFBundleIdentifier</key>
-			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-			<key>CFBundleIdentifierKernel</key>
-			<string>com.apple.kpi.iokit</string>
-			<key>IOClass</key>
-			<string>IOUserService</string>
-			<key>IOMatchCategory</key>
-			<string>com.alexbal.XeneonTouch.Config</string>
-			<key>IOProviderClass</key>
-			<string>IOUserResources</string>
-			<key>IOResourceMatch</key>
-			<string>IOKit</string>
-			<key>IOUserClass</key>
-			<string>XeneonConfig</string>
-			<key>IOUserServerName</key>
-			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-			<key>IOUserServerOneProcess</key>
-			<true/>
-			<key>UserClientProperties</key>
-			<dict>
-				<key>IOClass</key>
-				<string>IOUserUserClient</string>
-				<key>IOUserClass</key>
-				<string>XeneonConfigUserClient</string>
-			</dict>
-		</dict>
 		<key>XeneonTouch</key>
 		<dict>
 			<key>CFBundleIdentifier</key>
@@ -74,6 +46,22 @@
 			<integer>2137</integer>
 			<key>VendorID</key>
 			<integer>10176</integer>
+			<key>XeneonConfigNubProperties</key>
+			<dict>
+				<key>IOClass</key>
+				<string>IOUserService</string>
+				<key>IOUserClass</key>
+				<string>XeneonConfig</string>
+				<key>UserClientProperties</key>
+				<dict>
+					<key>IOClass</key>
+					<string>IOUserUserClient</string>
+					<key>IOUserClass</key>
+					<string>XeneonConfigUserClient</string>
+				</dict>
+				<key>XeneonVersion</key>
+				<string>$(XT_VERSION)</string>
+			</dict>
 			<key>XeneonFakeTwoFinger</key>
 			<false/>
 			<key>XeneonFakeTwoFingerMode</key>
@@ -82,6 +70,8 @@
 			<integer>1000</integer>
 			<key>XeneonScaleYPermille</key>
 			<integer>1000</integer>
+			<key>XeneonVersion</key>
+			<string>$(XT_VERSION)</string>
 		</dict>
 		<key>XeneonTouchBridge</key>
 		<dict>
@@ -109,12 +99,30 @@
 			<integer>20056</integer>
 			<key>VendorID</key>
 			<integer>51966</integer>
+			<key>XeneonConfigNubProperties</key>
+			<dict>
+				<key>IOClass</key>
+				<string>IOUserService</string>
+				<key>IOUserClass</key>
+				<string>XeneonConfig</string>
+				<key>UserClientProperties</key>
+				<dict>
+					<key>IOClass</key>
+					<string>IOUserUserClient</string>
+					<key>IOUserClass</key>
+					<string>XeneonConfigUserClient</string>
+				</dict>
+				<key>XeneonVersion</key>
+				<string>$(XT_VERSION)</string>
+			</dict>
 			<key>XeneonScaleXPermille</key>
 			<integer>1000</integer>
 			<key>XeneonScaleYPermille</key>
 			<integer>1000</integer>
 			<key>XeneonSkipModeSwitch</key>
 			<true/>
+			<key>XeneonVersion</key>
+			<string>$(XT_VERSION)</string>
 		</dict>
 		<key>XeneonTouchMT</key>
 		<dict>
@@ -142,13 +150,33 @@
 			<integer>2137</integer>
 			<key>VendorID</key>
 			<integer>10176</integer>
+			<key>XeneonConfigNubProperties</key>
+			<dict>
+				<key>IOClass</key>
+				<string>IOUserService</string>
+				<key>IOUserClass</key>
+				<string>XeneonConfig</string>
+				<key>UserClientProperties</key>
+				<dict>
+					<key>IOClass</key>
+					<string>IOUserUserClient</string>
+					<key>IOUserClass</key>
+					<string>XeneonConfigUserClient</string>
+				</dict>
+				<key>XeneonVersion</key>
+				<string>$(XT_VERSION)</string>
+			</dict>
 			<key>XeneonScaleXPermille</key>
 			<integer>1000</integer>
 			<key>XeneonScaleYPermille</key>
 			<integer>1000</integer>
+			<key>XeneonVersion</key>
+			<string>$(XT_VERSION)</string>
 		</dict>
 	</dict>
 	<key>OSBundleUsageDescription</key>
 	<string>Makes the Corsair Xeneon Edge touchscreen work as a touch display.</string>
+	<key>XeneonVersion</key>
+	<string>$(XT_VERSION)</string>
 </dict>
 </plist>
