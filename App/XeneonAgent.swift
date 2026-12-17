@@ -9,65 +9,96 @@ import ServiceManagement
 //  - tells the driver how to scale touch (macOS maps touch onto the display's *native* mode, which is
 //    1920x1080 over USB-C without the display fix, 2560x720 over HDMI or with the fix)
 //  - recovers the Xeneon Edge when its HDMI input comes up with a placeholder EDID after a power cycle
+//  - publishes the state the menu and settings window show
 final class XeneonAgent: ObservableObject {
-    @Published var status = "Looking for the Xeneon Edge…"
-    @Published var recoveryStatus = ""
-    @Published var touch = ""
-    enum Health { case ok, attention, off }
-    @Published var health: Health = .off
+    @Published private(set) var connection: ConnectionState = .searching
+    @Published private(set) var touch: TouchMode = .unknown
+    @Published private(set) var recovery: RecoveryState = .idle
+    @Published private(set) var health: Health = .off
+    @Published private(set) var featureFlagOn = TouchFeatureFlag.enabled
+    @Published private(set) var runningDriver: String?
+    @Published private(set) var bridgeFirmware: String?
+    @Published private(set) var startAtLogin = SMAppService.mainApp.status == .enabled
+    @Published private(set) var loginItemError = ""
+
     private var started = false
     private var timer: Timer?
-    @Published var startAtLogin = SMAppService.mainApp.status == .enabled
-
-    static let xeneonVendor: UInt32 = 0x0E58, xeneonProduct: UInt32 = 0xED00
-    static let placeholderVendor: UInt32 = 0x4F2E, placeholderProduct: UInt32 = 0x3000   // "SYN" / "Non-PnP"
-    static let panelW = 2560.0, panelH = 720.0
-
     private var notifyPort: IONotificationPortRef?
-    private var configIterator: io_iterator_t = 0
+    private var iterators: [io_iterator_t] = []
+    private var pendingRefresh: DispatchWorkItem?
+    private var configured = false
     private var recovering = false
     private var lastRecovery = Date.distantPast
+    private let recoveryQueue = DispatchQueue(label: "XeneonAgent.recovery")
+
+    // What the driver was last told, so it is only told again when something changes.
+    private struct SentConfig: Equatable { let service: UInt64; let uuid: String; let sx: UInt64; let sy: UInt64 }
+    private var lastSent: SentConfig?
+    private var reconnectedFor: String?
+    private var nativeModes: [CGDirectDisplayID: (w: Int, h: Int)] = [:]
+
+    private func set<T: Equatable>(_ kp: ReferenceWritableKeyPath<XeneonAgent, T>, _ v: T) {
+        if self[keyPath: kp] != v { self[keyPath: kp] = v }
+    }
 
     func start() {
         guard !started else { return }
         started = true
-        // Touch services come and go (replug, sleep) without a notification we listen for; poll lightly.
-        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refresh() }
+        // Safety net; displays, the driver and USB devices all notify us when they change.
+        let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.refresh() }
+        t.tolerance = 10
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+
         CGDisplayRegisterReconfigurationCallback({ _, flags, ctx in
             guard !flags.contains(.beginConfigurationFlag), let ctx else { return }
             let agent = Unmanaged<XeneonAgent>.fromOpaque(ctx).takeUnretainedValue()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { agent.refresh() }
+            DispatchQueue.main.async {
+                agent.nativeModes.removeAll()
+                agent.scheduleRefresh(after: 1)   // one refresh per burst of callbacks
+            }
         }, Unmanaged.passUnretained(self).toOpaque())
 
-        // Re-send the configuration whenever the driver's config service (re)appears.
         notifyPort = IONotificationPortCreate(kIOMainPortDefault)
         IONotificationPortSetDispatchQueue(notifyPort, .main)
-        let match = IOServiceMatching("IOUserService") as NSMutableDictionary
-        match["IOPropertyMatch"] = ["IOUserClass": "XeneonConfig"]
-        IOServiceAddMatchingNotification(notifyPort, kIOMatchedNotification, match, { ctx, it in
-            while case let s = IOIteratorNext(it), s != 0 { IOObjectRelease(s) }
-            guard let ctx else { return }
-            Unmanaged<XeneonAgent>.fromOpaque(ctx).takeUnretainedValue().refresh()
-        }, Unmanaged.passUnretained(self).toOpaque(), &configIterator)
-        while case let s = IOIteratorNext(configIterator), s != 0 { IOObjectRelease(s) }
-
+        let watched: [NSMutableDictionary] = [
+            IOKitLookup.configMatching,
+            IOKitLookup.userClassMatching("IOHIDEventService", "XeneonTouch"),
+            IOKitLookup.userClassMatching("IOHIDEventService", "XeneonTouchMT"),
+            IOKitLookup.usbMatching(vid: IOKitLookup.bridge.vid, pid: IOKitLookup.bridge.pid),
+            IOKitLookup.usbMatching(vid: IOKitLookup.controller.vid, pid: IOKitLookup.controller.pid),
+        ]
+        for match in watched {
+            for type in [kIOMatchedNotification, kIOTerminatedNotification] {
+                var it: io_iterator_t = 0
+                IOServiceAddMatchingNotification(notifyPort, type, match.copy() as! NSDictionary, { ctx, it in
+                    while case let s = IOIteratorNext(it), s != 0 { IOObjectRelease(s) }
+                    guard let ctx else { return }
+                    Unmanaged<XeneonAgent>.fromOpaque(ctx).takeUnretainedValue().scheduleRefresh(after: 0.5)
+                }, Unmanaged.passUnretained(self).toOpaque(), &it)
+                while case let s = IOIteratorNext(it), s != 0 { IOObjectRelease(s) }   // arms the notification
+                iterators.append(it)
+            }
+        }
         refresh()
     }
 
-    private var configured = false
-
-    private func updateHealth() {
-        if recovering || !recoveryStatus.isEmpty && !recoveryStatus.hasPrefix("Recovered") { health = .attention; return }
-        guard Self.xeneon() != nil else { health = Self.placeholderPresent() ? .attention : .off; return }
-        health = (configured && (touch.hasPrefix("Multi-touch") || touch.hasPrefix("Single touch"))) ? .ok : .attention
+    func scheduleRefresh(after delay: Double) {
+        pendingRefresh?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.refresh() }
+        pendingRefresh = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: w)
     }
 
     func setStartAtLogin(_ on: Bool) {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-        } catch { status = "Login item: \(error.localizedDescription)" }
-        startAtLogin = SMAppService.mainApp.status == .enabled
+            set(\.loginItemError, "")
+        } catch { set(\.loginItemError, "Login item: \(error.localizedDescription)") }
+        set(\.startAtLogin, SMAppService.mainApp.status == .enabled)
     }
+
+    func refreshFeatureFlag() { set(\.featureFlagOn, TouchFeatureFlag.enabled) }
 
     // MARK: - Displays
 
@@ -75,64 +106,57 @@ final class XeneonAgent: ObservableObject {
 
     static func onlineDisplays() -> [CGDirectDisplayID] {
         var n: UInt32 = 0
-        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)   // far more displays than a Mac drives
         CGGetOnlineDisplayList(16, &ids, &n)
         return Array(ids.prefix(Int(n)))
     }
 
-    static func xeneon() -> DisplayInfo? {
-        for d in onlineDisplays() where CGDisplayVendorNumber(d) == xeneonVendor && CGDisplayModelNumber(d) == xeneonProduct {
+    static func isXeneon(_ d: CGDirectDisplayID) -> Bool {
+        CGDisplayVendorNumber(d) == UInt32(XT_DISPLAY_VENDOR) && CGDisplayModelNumber(d) == UInt32(XT_DISPLAY_PRODUCT)
+    }
+
+    static func isPlaceholder(_ d: CGDirectDisplayID) -> Bool {
+        CGDisplayVendorNumber(d) == UInt32(XT_PLACEHOLDER_VENDOR) && CGDisplayModelNumber(d) == UInt32(XT_PLACEHOLDER_PRODUCT)
+    }
+
+    static func placeholderPresent() -> Bool { onlineDisplays().contains(where: isPlaceholder) }
+
+    private static let kDisplayModeNativeFlag: UInt32 = 0x0200_0000
+
+    // Largest mode macOS flags as native. Copying every mode is the costliest call here, so it is cached per display
+    // until the display configuration changes.
+    private func nativeMode(_ d: CGDirectDisplayID) -> (w: Int, h: Int) {
+        if let m = nativeModes[d] { return m }
+        var best = (w: 0, h: 0)
+        let opts = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
+        for m in (CGDisplayCopyAllDisplayModes(d, opts) as? [CGDisplayMode]) ?? [] where m.ioFlags & Self.kDisplayModeNativeFlag != 0 {
+            if m.pixelWidth * m.pixelHeight > best.w * best.h { best = (m.pixelWidth, m.pixelHeight) }
+        }
+        nativeModes[d] = best
+        return best
+    }
+
+    private func xeneon(in displays: [CGDirectDisplayID]) -> DisplayInfo? {
+        for d in displays where Self.isXeneon(d) {
             guard let cf = CGDisplayCreateUUIDFromDisplayID(d)?.takeRetainedValue(),
                   let uuid = CFUUIDCreateString(nil, cf) as String? else { continue }
-            var nw = 0, nh = 0
-            let opts = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
-            for m in (CGDisplayCopyAllDisplayModes(d, opts) as? [CGDisplayMode]) ?? [] where m.ioFlags & 0x0200_0000 != 0 {
-                if m.pixelWidth * m.pixelHeight > nw * nh { nw = m.pixelWidth; nh = m.pixelHeight }
-            }
-            return DisplayInfo(id: d, uuid: uuid, nativeW: nw, nativeH: nh)
+            let n = nativeMode(d)
+            return DisplayInfo(id: d, uuid: uuid, nativeW: n.w, nativeH: n.h)
         }
         return nil
     }
 
-    static func placeholderPresent() -> Bool {
-        onlineDisplays().contains { CGDisplayVendorNumber($0) == placeholderVendor && CGDisplayModelNumber($0) == placeholderProduct }
-    }
-
-    // A Xeneon Edge touch controller is attached, directly (27C0:0859) or through the Pico bridge (CAFE:4E58).
-    static func touchControllerPresent() -> Bool {
-        for (v, p) in [(0x27C0, 0x0859), (0xCAFE, 0x4E58)] {
-            let m = IOServiceMatching("IOUSBHostDevice") as NSMutableDictionary
-            m["idVendor"] = v; m["idProduct"] = p
-            let s = IOServiceGetMatchingService(kIOMainPortDefault, m)
-            if s != 0 { IOObjectRelease(s); return true }
-        }
-        return false
-    }
-
     // MARK: - Driver
 
-    private func withConfigConnection(_ body: (io_connect_t) -> kern_return_t) -> kern_return_t {
-        let match = IOServiceMatching("IOUserService") as NSMutableDictionary
-        match["IOPropertyMatch"] = ["IOUserClass": "XeneonConfig"]
-        let svc = IOServiceGetMatchingService(kIOMainPortDefault, match)
-        guard svc != 0 else { return kIOReturnNotFound }
-        defer { IOObjectRelease(svc) }
-        var conn: io_connect_t = 0
-        let r = IOServiceOpen(svc, mach_task_self_, 0, &conn)
-        guard r == kIOReturnSuccess else { return r }
-        defer { IOServiceClose(conn) }
-        return body(conn)
-    }
-
     // Which touch services are registered with macOS (they carry displayUUID once registered).
-    static func touchSummary() -> String {
+    static func touchSummary() -> TouchMode {
         var it: io_iterator_t = 0
-        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOHIDEventService"), &it) == KERN_SUCCESS else { return "" }
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOHIDEventService"), &it) == KERN_SUCCESS else { return .unknown }
         defer { IOObjectRelease(it) }
         var bridge = false, direct = false, waiting = false
         while case let s = IOIteratorNext(it), s != 0 {
             defer { IOObjectRelease(s) }
-            let cls = IORegistryEntryCreateCFProperty(s, "IOUserClass" as CFString, nil, 0)?.takeRetainedValue() as? String
+            let cls = IOKitLookup.stringProperty(s, "IOUserClass")
             guard cls == "XeneonTouchMT" || cls == "XeneonTouch" else { continue }
             // The HID event system keeps the driver's properties in HIDEventServiceProperties.
             let props = IORegistryEntryCreateCFProperty(s, "HIDEventServiceProperties" as CFString, nil, 0)?.takeRetainedValue() as? [String: Any]
@@ -140,44 +164,73 @@ final class XeneonAgent: ObservableObject {
             // VendorID lives on the HID interface above the service: search the parents.
             let vid = IORegistryEntrySearchCFProperty(s, kIOServicePlane, "VendorID" as CFString, nil,
                                                       IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)) as? Int
-            if !hasUUID { waiting = true } else if vid == 0xCAFE { bridge = true } else if cls == "XeneonTouch" { direct = true }
+            if !hasUUID { waiting = true } else if vid == IOKitLookup.bridge.vid { bridge = true } else if cls == "XeneonTouch" { direct = true }
         }
-        if bridge { return "Multi-touch through the Pico bridge" }
-        if direct { return "Single touch over the direct cable" }
-        if waiting { return "Driver waiting for the display ID" }
-        return "No touch controller connected"
+        if bridge { return .multiTouch }
+        if direct { return .singleTouch }
+        if waiting { return .waitingForDisplay }
+        return .none
     }
 
     func refresh() {
-        touch = Self.touchSummary()
-        if Self.placeholderPresent() && Self.touchControllerPresent() { recoverPlaceholder() }
-        defer { updateHealth() }
-        guard let x = Self.xeneon() else { status = Self.placeholderPresent() ? "Connected with a placeholder EDID (recovering)." : "Not connected."; return }
-        // The Xeneon Edge is back with its real EDID: drop any stale recovery warning.
-        if !recovering && recoveryStatus.hasPrefix("Recovery didn't take") { recoveryStatus = "" }
+        pendingRefresh?.cancel()
+        let displays = Self.onlineDisplays()
+        let placeholder = displays.contains(where: Self.isPlaceholder)
+        let controller = IOKitLookup.touchControllerPresent
+        let x = xeneon(in: displays)
 
-        let r1 = withConfigConnection { conn in
-            let bytes = Array(x.uuid.utf8)
-            return IOConnectCallStructMethod(conn, 0, bytes, bytes.count, nil, nil)
-        }
-        var sx: UInt64 = 1000, sy: UInt64 = 1000
-        if x.nativeW > 0 && x.nativeH > 0 {
-            sx = UInt64((Self.panelW / Double(x.nativeW) * 1000).rounded())
-            sy = UInt64((Self.panelH / Double(x.nativeH) * 1000).rounded())
-        }
-        let r2 = withConfigConnection { conn in
-            var scalars = [sx, sy]
-            return IOConnectCallScalarMethod(conn, 1, &scalars, 2, nil, nil)
-        }
-        if r1 == kIOReturnSuccess && r2 == kIOReturnSuccess {
-            status = "Connected, \(x.nativeW) × \(x.nativeH) native, touch scale \(sx)/\(sy) (display \(x.uuid.prefix(8)))."
-            configured = true
-        } else if r1 == kIOReturnNotFound {
-            configured = false
-            status = "Connected, but the touch driver isn't running."
+        set(\.touch, Self.touchSummary())
+        set(\.featureFlagOn, TouchFeatureFlag.enabled)
+        set(\.runningDriver, Versions.runningDriver())
+        set(\.bridgeFirmware, Versions.bridgeFirmware())
+        if placeholder && controller { recoverPlaceholder() }
+
+        if let x {
+            // The Xeneon Edge is back with its real EDID: drop a stale failure.
+            if case .failed = recovery, !recovering { set(\.recovery, .idle) }
+            configure(x)
         } else {
             configured = false
-            status = String(format: "Could not configure the driver (0x%x / 0x%x).", r1, r2)
+            set(\.connection, placeholder ? .placeholder : .notConnected)
+        }
+        set(\.health, overallHealth(recovery: recovery, xeneonPresent: x != nil, placeholder: placeholder,
+                                    configured: configured, touch: touch))
+    }
+
+    // Sends the display UUID and touch scale to the driver, once per change.
+    private func configure(_ x: DisplayInfo) {
+        let svc = IOKitLookup.configService()
+        guard svc != 0 else { configured = false; lastSent = nil; set(\.connection, .driverNotRunning); return }
+        defer { IOObjectRelease(svc) }
+        var entryID: UInt64 = 0
+        IORegistryEntryGetRegistryEntryID(svc, &entryID)
+        let (sx, sy) = TouchScale.permille(nativeW: x.nativeW, nativeH: x.nativeH)
+        let want = SentConfig(service: entryID, uuid: x.uuid, sx: sx, sy: sy)
+        let connected = ConnectionState.connected(nativeW: x.nativeW, nativeH: x.nativeH, scaleX: sx, scaleY: sy,
+                                                  display: String(x.uuid.prefix(8)))
+        if want == lastSent { configured = true; set(\.connection, connected); return }
+
+        var conn: io_connect_t = 0
+        var r = IOServiceOpen(svc, mach_task_self_, 0, &conn)
+        var stale: UInt64 = 0
+        if r == kIOReturnSuccess {
+            let bytes = Array(x.uuid.utf8)
+            var outCount: UInt32 = 1
+            r = IOConnectCallMethod(conn, UInt32(XT_SELECTOR_SET_UUID), nil, 0, bytes, bytes.count, &stale, &outCount, nil, nil)
+            if r == kIOReturnSuccess {
+                var scalars = [sx, sy]
+                r = IOConnectCallScalarMethod(conn, UInt32(XT_SELECTOR_SET_SCALE), &scalars, 2, nil, nil)
+            }
+            IOServiceClose(conn)
+        }
+        guard r == kIOReturnSuccess else { configured = false; lastSent = nil; set(\.connection, .configFailed(r)); return }
+        lastSent = want
+        configured = true
+        set(\.connection, connected)
+        // A touch service registered for an earlier display UUID keeps it until the device reconnects.
+        if stale != 0 && reconnectedFor != x.uuid {
+            reconnectedFor = x.uuid
+            USBReconnect.touchDevice()
         }
     }
 
@@ -191,28 +244,28 @@ final class XeneonAgent: ObservableObject {
         guard !recovering, Date().timeIntervalSince(lastRecovery) > 60 else { return }
         recovering = true
         lastRecovery = Date()
-        recoveryStatus = "Xeneon Edge came up with a placeholder EDID: re-initialising its HDMI input…"
-        DispatchQueue.global().async {
+        set(\.recovery, .recovering(attempt: 0))
+        recoveryQueue.async {
             // Give the Xeneon Edge time to finish booting after a power cycle before poking it; an attempt made
             // while it is still starting up doesn't take. Retry a few times.
             Thread.sleep(forTimeInterval: 10)
-            var attempts = 0, ok = (false, false)
+            var attempts = 0
+            let vendor = UInt32(XT_PLACEHOLDER_VENDOR), product = UInt32(XT_PLACEHOLDER_PRODUCT)
             while attempts < 3 && Self.placeholderPresent() {
                 attempts += 1
-                guard let av = DDC.serviceForEDID(vendor: Self.placeholderVendor, product: Self.placeholderProduct) else { break }
-                DispatchQueue.main.async { self.recoveryStatus = "Placeholder EDID: re-initialising the Xeneon Edge's HDMI input (attempt \(attempts))…" }
-                let a = DDC.write(av, vcp: 0x60, value: 0x0F)   // input: DisplayPort / USB-C
+                guard let av = DDC.serviceForEDID(vendor: vendor, product: product) else { break }
+                let n = attempts
+                DispatchQueue.main.async { self.set(\.recovery, .recovering(attempt: n)) }
+                DDC.write(av, vcp: 0x60, value: 0x0F)   // input: DisplayPort / USB-C
                 Thread.sleep(forTimeInterval: 5)
-                let b = DDC.write(av, vcp: 0x60, value: 0x11)   // input: HDMI 1
-                ok = (a, b)
+                DDC.write(av, vcp: 0x60, value: 0x11)   // input: HDMI 1
                 // The Xeneon Edge acts on the switch ~10 s later and re-appears with its real EDID; leave it alone.
                 for _ in 0..<25 where Self.placeholderPresent() { Thread.sleep(forTimeInterval: 1) }
             }
+            let failed = Self.placeholderPresent()
             DispatchQueue.main.async {
                 self.recovering = false
-                self.recoveryStatus = Self.placeholderPresent()
-                    ? "Recovery didn't take after \(attempts) attempts (DDC \(ok.0)/\(ok.1)). Replug the HDMI cable."
-                    : "Recovered the Xeneon Edge's HDMI EDID at \(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short))."
+                self.set(\.recovery, failed ? .failed(attempts: attempts) : .recovered(at: Date()))
                 self.refresh()
             }
         }

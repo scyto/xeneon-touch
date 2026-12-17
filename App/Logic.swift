@@ -1,0 +1,97 @@
+import Foundation
+
+// Decisions with no system calls, so tests/swift can check them. Constants come from Shared/XeneonProtocol.h.
+
+enum TouchScale {
+    // macOS maps touch onto the display's native mode. When that isn't the 2560x720 panel (USB-C without the
+    // display fix reports 1920x1080), scale touch by panel / native, in per mille, within what the driver accepts.
+    static func permille(nativeW: Int, nativeH: Int) -> (x: UInt64, y: UInt64) {
+        guard nativeW > 0 && nativeH > 0 else { return (1000, 1000) }
+        func clamp(_ v: Double) -> UInt64 { UInt64(min(max(v.rounded(), Double(XT_SCALE_MIN)), Double(XT_SCALE_MAX))) }
+        return (clamp(Double(XT_PANEL_WIDTH_PX) / Double(nativeW) * 1000),
+                clamp(Double(XT_PANEL_HEIGHT_PX) / Double(nativeH) * 1000))
+    }
+}
+
+enum ConnectionState: Equatable, CustomStringConvertible {
+    case searching, notConnected, placeholder, driverNotRunning
+    case configFailed(Int32)
+    case connected(nativeW: Int, nativeH: Int, scaleX: UInt64, scaleY: UInt64, display: String)
+
+    var isConnected: Bool { if case .connected = self { return true }; return false }
+    var description: String {
+        switch self {
+        case .searching: return "Looking for the Xeneon Edge…"
+        case .notConnected: return "Not connected."
+        case .placeholder: return "Connected with a placeholder EDID (recovering)."
+        case .driverNotRunning: return "Connected, but the touch driver isn't running."
+        case .configFailed(let r): return String(format: "Could not configure the driver (0x%x).", r)
+        case let .connected(w, h, sx, sy, d): return "Connected, \(w) × \(h) native, touch scale \(sx)/\(sy) (display \(d))."
+        }
+    }
+}
+
+enum TouchMode: Equatable, CustomStringConvertible {
+    case unknown, multiTouch, singleTouch, waitingForDisplay, none
+    var isActive: Bool { self == .multiTouch || self == .singleTouch }
+    var description: String {
+        switch self {
+        case .unknown: return "…"
+        case .multiTouch: return "Multi-touch through the Pico bridge"
+        case .singleTouch: return "Single touch over the direct cable"
+        case .waitingForDisplay: return "Driver waiting for the display ID"
+        case .none: return "No touch controller connected"
+        }
+    }
+}
+
+enum RecoveryState: Equatable, CustomStringConvertible {
+    case idle
+    case recovering(attempt: Int)   // 0 = waiting for the Xeneon Edge to finish booting
+    case recovered(at: Date)
+    case failed(attempts: Int)
+
+    var needsAttention: Bool { switch self { case .recovering, .failed: return true; default: return false } }
+    var description: String {
+        switch self {
+        case .idle: return ""
+        case .recovering(0): return "Xeneon Edge came up with a placeholder EDID: re-initialising its HDMI input…"
+        case .recovering(let n): return "Placeholder EDID: re-initialising the Xeneon Edge's HDMI input (attempt \(n))…"
+        case .recovered(let d):
+            return "Recovered the Xeneon Edge's HDMI EDID at \(DateFormatter.localizedString(from: d, dateStyle: .none, timeStyle: .short))."
+        case .failed(let n): return "Recovery didn't take after \(n) attempts. Replug the HDMI cable."
+        }
+    }
+}
+
+enum Health { case ok, attention, off }
+
+func overallHealth(recovery: RecoveryState, xeneonPresent: Bool, placeholder: Bool, configured: Bool, touch: TouchMode) -> Health {
+    if recovery.needsAttention { return .attention }
+    guard xeneonPresent else { return placeholder ? .attention : .off }
+    return configured && touch.isActive ? .ok : .attention
+}
+
+// The driver installer's single next step, from the system extension entries macOS reports.
+enum InstallStep { case none, install, approve, restart, update, replug }
+
+struct ExtensionEntry {
+    let bundleVersion: String
+    let label: String?        // XeneonVersion from the installed bundle
+    let enabled: Bool
+    let awaitingApproval: Bool
+    let uninstalling: Bool
+}
+
+func installStep(entries: [ExtensionEntry], bundledVersion: String, runningLabel: String?,
+                 controllerPresent: Bool) -> (step: InstallStep, installedLabel: String) {
+    let active = entries.filter { $0.enabled && !$0.uninstalling }
+    guard let p = active.max(by: { (Int($0.bundleVersion) ?? 0) < (Int($1.bundleVersion) ?? 0) }) else { return (.install, "") }
+    let label = p.label ?? "build \(p.bundleVersion)"
+    if p.awaitingApproval { return (.approve, label) }
+    // An old version being replaced ("terminating for upgrade") still counts as an entry.
+    if entries.contains(where: { $0.uninstalling }) || entries.count > 1 { return (.restart, label) }
+    if p.bundleVersion != bundledVersion { return (.update, label) }
+    if runningLabel != label && controllerPresent { return (.replug, label) }
+    return (.none, label)
+}

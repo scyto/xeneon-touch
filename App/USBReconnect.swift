@@ -19,14 +19,12 @@ enum USBReconnect {
     // Re-enumerates the Pico bridge if attached, else the Xeneon Edge's touch controller. Returns true on success.
     @discardableResult
     static func touchDevice() -> Bool {
-        for (v, p) in [(0xCAFE, 0x4E58), (0x27C0, 0x0859)] where reenumerate(vid: v, pid: p) { return true }
+        for d in [IOKitLookup.bridge, IOKitLookup.controller] where reenumerate(vid: d.vid, pid: d.pid) { return true }
         return false
     }
 
     static func reenumerate(vid: Int, pid: Int) -> Bool {
-        let m = IOServiceMatching("IOUSBHostDevice") as NSMutableDictionary
-        m["idVendor"] = vid; m["idProduct"] = pid
-        let svc = IOServiceGetMatchingService(kIOMainPortDefault, m)
+        let svc = IOKitLookup.usbDevice(vid: vid, pid: pid)
         guard svc != 0 else { return false }
         defer { IOObjectRelease(svc) }
         var plug: UnsafeMutablePointer<UnsafeMutablePointer<IOCFPlugInInterface>?>?
