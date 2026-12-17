@@ -20,7 +20,7 @@ Not affiliated with Corsair.
 
 | Touch scenario | Setup | Cables |
 | --- | --- | --- |
-| One finger: tap, drag, hold | Single cable | USB-C for video and touch |
+| One finger: tap, drag, hold | Single cable | USB-C for video and touch (no bridge needed) |
 | 10 fingers and gestures | Dual cables | HDMI for video, USB-C for touch through the Pico bridge |
 
 Why the bridge: the touch controller only sends multi-touch data if the host connects to it in a specific way.
