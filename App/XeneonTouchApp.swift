@@ -14,6 +14,16 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
     // Release label stamped at build time: v1.2.3 on main, dev-<sha> on dev.
     static let appLabel = bundledDext?.object(forInfoDictionaryKey: "XeneonVersion") as? String ?? "dev-local"
 
+    // What to unplug and plug back in so the new driver loads: the Pico bridge if one is attached,
+    // otherwise the Xeneon Edge's own USB-C cable.
+    static func replugHint(prefix: String) -> String {
+        let m = IOServiceMatching("IOUSBHostDevice") as NSMutableDictionary
+        m["idVendor"] = 0xCAFE; m["idProduct"] = 0x4E58
+        let s = IOServiceGetMatchingService(kIOMainPortDefault, m)
+        if s != 0 { IOObjectRelease(s); return "\(prefix) Unplug the Pico bridge from the Mac and plug it back in." }
+        return "\(prefix) Unplug the Xeneon Edge's USB-C cable and plug it back in."
+    }
+
     func refreshInstalled() {
         let r = OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: driverID, queue: .main)
         r.delegate = self
@@ -52,7 +62,7 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
         status = "Approve it in System Settings > General > Login Items & Extensions > Driver Extensions"
     }
     func request(_ r: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
-        status = result == .completed ? "Installed. Replug the touch cable or the Pico." : "Done, reboot needed"
+        status = result == .completed ? Installer.replugHint(prefix: "Installed.") : "Installed. Restart the Mac to finish."
         refreshInstalled()
     }
     func request(_ r: OSSystemExtensionRequest, didFailWithError error: Error) {
@@ -295,7 +305,7 @@ private struct SettingsView: View {
             } header: {
                 Text("Touch driver")
             } footer: {
-                Text("After installing, replug the Xeneon Edge's touch cable (or the Pico bridge).").font(.caption)
+                Text("After installing, unplug the Xeneon Edge's USB-C cable (or the Pico bridge) and plug it back in.").font(.caption)
             }
             Section {
                 LabeledContent("Resolution fix", value: fixInstalled ? "Installed" : "Not installed")
