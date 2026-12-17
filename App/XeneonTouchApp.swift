@@ -303,6 +303,7 @@ private struct MenuContent: View {
             StatusRows(agent: agent, installer: installer)
             Divider()
             HStack {
+                Button("Test Touch") { TouchTest.shared.show() }
                 Button("Settings…") {
                     openWindow(id: "settings")
                     NSApp.activate(ignoringOtherApps: true)
@@ -326,8 +327,13 @@ private struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Status") {
+            Section {
                 StatusRows(agent: agent, installer: installer)
+                Button("Test Touch…") { TouchTest.shared.show() }
+            } header: {
+                Text("Status")
+            } footer: {
+                Text("Opens a full-screen test on the Xeneon Edge: rings show each finger, a crosshair shows where taps click, and the top line names the gesture macOS sees.").font(.caption)
             }
             Section {
                 LabeledContent("External touchscreen support", value: flagOn ? "On" : "Off")
