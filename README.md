@@ -42,7 +42,8 @@ See [docs/how-it-works.md](docs/how-it-works.md).
 3. Under macOS, click **Turn On** for external touchscreen support, then restart the Mac.
 4. Under Touch driver, click **Install**. Approve it in System Settings › General › Login Items & Extensions ›
    Driver Extensions.
-5. Unplug the Xeneon Edge's USB-C cable (or the Pico bridge) from the Mac and plug it back in.
+5. The app reconnects the touch device in software so the driver loads. If the Driver line offers
+   **Reconnect**, click it.
 6. Turn on **Start at login**. The app must run for touch to work.
 7. Single-cable setup only: click **Install** under Display, then unplug the Xeneon Edge's USB-C cable, plug it
    back in, and choose 2560 × 720 in System Settings › Displays.
@@ -66,9 +67,9 @@ that has no screen below it.
 
 ### Updating
 
-When a newer driver is in the app, Settings › Touch driver shows **Update**. Click it, then unplug the Xeneon
-Edge's USB-C cable (or the Pico bridge) and plug it back in. The Driver line always shows the one next step:
-Install, approve, restart, Update, replug, or "up to date".
+When a newer driver is in the app, Settings › Touch driver shows **Update**. Click it. The app then reconnects
+the touch device in software (a USB re-enumeration) so the new driver loads; no cable unplugging needed. The
+Driver line always shows the one next step: Install, approve, restart, Update, Reconnect, or "up to date".
 
 Note: unplugging the Pico bridge also power-cycles the Xeneon Edge. Its HDMI input may then come back with a
 placeholder EDID; the app recovers it within about 30 seconds.

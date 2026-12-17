@@ -57,7 +57,7 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
         } else if running != p!.bundleVersion && XeneonAgent.touchControllerPresent() {
             // Installed but not serving the connected touch controller yet (just installed, or an older build).
             step = .replug
-            installed = Self.replugHint(prefix: "Build \(p!.bundleVersion) installed but not loaded yet.")
+            installed = "Build \(p!.bundleVersion) installed but not loaded yet. Click Reconnect (or unplug the touch device and plug it back in)."
         } else {
             step = .none
             installed = "Build \(p!.bundleVersion), up to date."
@@ -80,6 +80,11 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
     }
     func request(_ r: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
         status = ""
+        // Load the new driver now: reconnect the touch device in software instead of asking for a replug.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            USBReconnect.touchDevice()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.refreshInstalled() }
+        }
         refreshInstalled()
     }
     func request(_ r: OSSystemExtensionRequest, didFailWithError error: Error) {
@@ -361,6 +366,10 @@ private struct SettingsView: View {
                     switch installer.step {
                     case .install: Button("Install") { installer.activate() }
                     case .update: Button("Update") { installer.activate() }
+                    case .replug: Button("Reconnect") {
+                        USBReconnect.touchDevice()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { installer.refreshInstalled() }
+                    }
                     default: EmptyView()
                     }
                     Spacer()
