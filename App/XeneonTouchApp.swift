@@ -47,7 +47,8 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
         } else if p!.isAwaitingUserApproval {
             step = .approve
             installed = "Waiting for your approval in System Settings › General › Login Items & Extensions › Driver Extensions."
-        } else if properties.contains(where: { $0.isUninstalling }) {
+        } else if properties.contains(where: { $0.isUninstalling }) || properties.count > 1 {
+            // An old version that is being replaced ("terminating for upgrade") still counts as an entry.
             step = .restart
             installed = "An older version is still loaded. Restart the Mac to finish the update."
         } else if p!.bundleVersion != Self.bundledVersion {
@@ -84,8 +85,10 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
         if r.identifier == driverID, (error as NSError).code == OSSystemExtensionError.Code.unsupportedParentBundleLocation.rawValue {
             status = "Move XeneonTouch to the Applications folder first."
         } else if (error as NSError).code == OSSystemExtensionError.Code.extensionNotFound.rawValue {
+            // macOS refuses while an older version is still being replaced; only a restart clears it.
             status = ""
-            refreshInstalled()
+            step = .restart
+            installed = "An older version is still loaded. Restart the Mac to finish the update."
         } else { status = "Failed: \(error.localizedDescription)" }
     }
 }
