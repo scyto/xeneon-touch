@@ -220,6 +220,7 @@ final class AppModel {
     static let shared = AppModel()
     let installer = Installer()
     let agent = XeneonAgent()
+    let dockGuard = DockGuard.shared
     private init() {
         DispatchQueue.main.async {
             self.agent.start()
@@ -266,6 +267,7 @@ private struct StatusRow: View {
 private struct StatusRows: View {
     @ObservedObject var agent: XeneonAgent
     @ObservedObject var installer: Installer
+    @ObservedObject var dock = DockGuard.shared
     var body: some View {
         let connected = agent.status.hasPrefix("Connected,")
         StatusRow(symbol: connected ? "display" : "display.trianglebadge.exclamationmark",
@@ -277,6 +279,10 @@ private struct StatusRows: View {
         StatusRow(symbol: installer.step == .none ? "checkmark.seal.fill" : "exclamationmark.triangle",
                   color: installer.step == .none ? .green : .orange,
                   title: "Driver", detail: installer.installed)
+        if dock.enabled && dock.dockElsewhere {
+            StatusRow(symbol: "dock.rectangle", color: .orange, title: "Dock",
+                      detail: "The Dock is on another display. Push the pointer down at a part of the main display's bottom edge with no screen below it to bring it back.")
+        }
         if !TouchFeatureFlag.enabled {
             StatusRow(symbol: "exclamationmark.triangle", color: .orange, title: "macOS touch support",
                       detail: "Off. Turn it on in Settings, then restart.")
@@ -320,6 +326,7 @@ private struct MenuContent: View {
 private struct SettingsView: View {
     @ObservedObject var agent: XeneonAgent
     @ObservedObject var installer: Installer
+    @ObservedObject var dock = DockGuard.shared
     @State private var fixInstalled = DisplayFix.installed
     @State private var fixMessage = ""
     @State private var flagOn = TouchFeatureFlag.enabled
@@ -381,6 +388,8 @@ private struct SettingsView: View {
             }
             Section("General") {
                 Toggle("Start at login", isOn: Binding(get: { agent.startAtLogin }, set: { agent.setStartAtLogin($0) }))
+                Toggle("Keep the Dock on the main display", isOn: $dock.enabled)
+                Text("Stops the Dock jumping to the Xeneon Edge when the pointer or a touch reaches its bottom edge.").font(.caption).foregroundStyle(.secondary)
                 Text("Keeps touch configured and recovers the Xeneon Edge's HDMI input automatically.").font(.caption).foregroundStyle(.secondary)
             }
         }

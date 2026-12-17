@@ -20,6 +20,7 @@
 		8E73AF83E2A362628B5ADC23 /* XeneonTouchMT.iig in Sources */ = {isa = PBXBuildFile; fileRef = 4DAF836018D2BB044BD68551 /* XeneonTouchMT.iig */; };
 		A3AFAE3D9197E1C63C9DB914 /* XeneonShared.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E96F1EC28414B48AB1392823 /* XeneonShared.cpp */; };
 		A5997F88451EEFC4791C297A /* DriverKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6F3D48912951487DAE2317D8 /* DriverKit.framework */; };
+		AA8CFF064964D95ED9A691B3 /* DockGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6E50D636810A9A9F5550E17 /* DockGuard.swift */; };
 		CD13FBF4416504ED0DA12593 /* XeneonConfigUserClient.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9BEA45456EB5580C39F79087 /* XeneonConfigUserClient.cpp */; };
 		E86ED51A02B06DAE876521C1 /* XeneonConfigUserClient.iig in Sources */ = {isa = PBXBuildFile; fileRef = 6CA1C745694ED7152CF09E77 /* XeneonConfigUserClient.iig */; };
 /* End PBXBuildFile section */
@@ -66,6 +67,7 @@
 		9BEA45456EB5580C39F79087 /* XeneonConfigUserClient.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = XeneonConfigUserClient.cpp; sourceTree = "<group>"; };
 		B8E1CCD0CCBAC0DBCF1310CD /* XeneonAgent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XeneonAgent.swift; sourceTree = "<group>"; };
 		C24798D2B64F170FCE30783C /* XeneonTouch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = XeneonTouch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C6E50D636810A9A9F5550E17 /* DockGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockGuard.swift; sourceTree = "<group>"; };
 		CB6BCFC192014F420E98C96E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		E3549E06515B8631F95D9571 /* XeneonConfig.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = XeneonConfig.cpp; sourceTree = "<group>"; };
 		E96F1EC28414B48AB1392823 /* XeneonShared.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = XeneonShared.cpp; sourceTree = "<group>"; };
@@ -87,6 +89,7 @@
 		7600E8763FBF6123D47AA7EA /* App */ = {
 			isa = PBXGroup;
 			children = (
+				C6E50D636810A9A9F5550E17 /* DockGuard.swift */,
 				2087A129A41AB9DC986C3CCA /* TouchTest.swift */,
 				B8E1CCD0CCBAC0DBCF1310CD /* XeneonAgent.swift */,
 				1E1BF82E961AD373656F9C46 /* XeneonTouchApp.entitlements */,
@@ -226,6 +229,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AA8CFF064964D95ED9A691B3 /* DockGuard.swift in Sources */,
 				24844036C1EAA1D6051D5C56 /* TouchTest.swift in Sources */,
 				6FEA8DF6CD441FAC341BBB86 /* XeneonAgent.swift in Sources */,
 				59654774209017374D82CE2D /* XeneonTouchApp.swift in Sources */,

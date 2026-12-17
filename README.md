@@ -12,7 +12,7 @@ Not affiliated with Corsair.
 | Part | Folder | Does |
 | --- | --- | --- |
 | Driver | `Driver/` | DriverKit driver. Presents the Xeneon Edge's touch controller to macOS as a touchscreen. |
-| App | `App/` | Menu bar app. Installs the driver, keeps it configured, fixes the USB-C resolution, recovers the HDMI input. |
+| App | `App/` | Menu bar app. Installs the driver, keeps it configured, fixes the USB-C resolution, recovers the HDMI input, keeps the Dock on the main display. |
 | Bridge | `bridge/` | Firmware for a $10 RP2350 board that sits between the Xeneon Edge's USB-C cable and the Mac. Unlocks multi-touch. |
 | Tools | `tools/` | Diagnostics and a multi-touch demo. |
 
@@ -53,6 +53,16 @@ Click the hand icon › **Test Touch** (or Settings › Test Touch). A full-scre
 coloured rings show each finger the touch controller reports, a white crosshair shows where macOS clicks, and
 the top line counts fingers and names the gesture macOS recognises (pinch, rotate, scroll, long press). Press
 Esc or Close to exit.
+
+### Keeping the Dock on the main display
+
+With "Displays have separate Spaces" on, macOS moves a bottom Dock to any display whose bottom edge the pointer
+rests on. With the Xeneon Edge below the main display, that happens often. macOS has no setting to pin the Dock,
+so the app keeps the pointer a few pixels off the Xeneon Edge's bottom edge (Settings › General › Keep the Dock
+on the main display, on by default). No permissions needed.
+
+If the Dock still ends up on the Xeneon Edge, push the pointer down on a part of the main display's bottom edge
+that has no screen below it.
 
 ### Updating
 
