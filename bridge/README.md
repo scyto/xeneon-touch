@@ -1,6 +1,6 @@
 # Xeneon Touch Bridge
 
-Firmware for a [Waveshare RP2350-USB-A](https://www.waveshare.com/wiki/RP2350-USB-A). The board sits on the
+Firmware for a [Waveshare RP2350-USB-A](https://www.waveshare.com/wiki/RP2350-USB-A). The board sits between the
 Xeneon Edge's USB-C cable and the Mac, and unlocks multi-touch.
 
 It connects to the Xeneon Edge's touch controller without reading its string descriptors, sends the multi-touch
