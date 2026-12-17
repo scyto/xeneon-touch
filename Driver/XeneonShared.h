@@ -26,3 +26,7 @@ void XeneonGetScale(uint32_t *x, uint32_t *y);
 // Registers a touch service with the display UUID now if known (app-supplied first, then the personality's
 // fallback), else queues it until the app supplies one. apply sets displayUUID and calls RegisterService().
 void XeneonRegisterWhenKnown(IOService *service, OSString *fallbackUUID, XeneonApplyUUID apply);
+
+// Creates the per-device config service (XeneonConfig) as a child of a touch service, from the personality's
+// XeneonConfigNubProperties. It goes away with the device, so an old driver never lingers after an upgrade.
+void XeneonCreateConfigNub(IOService *touchService);

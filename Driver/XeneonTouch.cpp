@@ -126,6 +126,7 @@ kern_return_t IMPL(XeneonTouch, Start)
     if (ivars->fakeTwo)
         LOG("fake two-finger mode ON (%{public}s)", ivars->fakeMode == 1 ? "parallel: B = x+0.08, same y" : "mirror: B = 1-x, 1-y");
 
+    XeneonCreateConfigNub(this);
     registerWhenDisplayKnown(this, personalityUUID);
     OSSafeReleaseNULL(personalityUUID);
     LOG("started");

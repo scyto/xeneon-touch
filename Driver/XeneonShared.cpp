@@ -100,3 +100,11 @@ void XeneonRegisterWhenKnown(IOService *service, OSString *fallbackUUID, XeneonA
     if (!u) u = XeneonCopyDisplayUUID();   // arrived between the two checks
     if (u) { apply(service, u); u->release(); }
 }
+
+void XeneonCreateConfigNub(IOService *touchService)
+{
+    IOService *nub = nullptr;
+    kern_return_t r = touchService->Create(touchService, "XeneonConfigNubProperties", &nub);
+    if (r != kIOReturnSuccess) LOG("config nub create failed 0x%x", r);
+    OSSafeReleaseNULL(nub);
+}
