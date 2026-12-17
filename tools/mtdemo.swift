@@ -36,11 +36,14 @@ final class TouchView: NSView {
     override func magnify(with e: NSEvent) { lastGesture = String(format: "pinch %.3f", e.magnification); needsDisplay = true }
     override func rotate(with e: NSEvent) { lastGesture = String(format: "rotate %.1f°", e.rotation); needsDisplay = true }
     override func scrollWheel(with e: NSEvent) { lastGesture = String(format: "scroll %.0f,%.0f", e.scrollingDeltaX, e.scrollingDeltaY); needsDisplay = true }
+    var mousePoint: CGPoint?
     override func mouseDown(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil)
         if p.x < 140 && p.y > bounds.height - 60 { NSApp.terminate(nil) }
-        lastGesture = "mouse down"; needsDisplay = true
+        mousePoint = p; lastGesture = "mouse down"; needsDisplay = true
     }
+    override func mouseDragged(with e: NSEvent) { mousePoint = convert(e.locationInWindow, from: nil); lastGesture = "mouse drag"; needsDisplay = true }
+    override func mouseUp(with e: NSEvent) { mousePoint = convert(e.locationInWindow, from: nil); lastGesture = "mouse up"; needsDisplay = true }
     var lastGesture = "-"
 
     override func draw(_ r: NSRect) {
@@ -57,6 +60,13 @@ final class TouchView: NSView {
         for (i, p) in appTouches.values.enumerated() {
             colors[i % colors.count].setFill()
             NSBezierPath(ovalIn: NSRect(x: p.x - 35, y: p.y - 35, width: 70, height: 70)).fill()
+        }
+        // where macOS puts the click/drag that the touch produced
+        if let m = mousePoint {
+            let c = NSBezierPath(); c.lineWidth = 5
+            c.move(to: CGPoint(x: m.x - 60, y: m.y)); c.line(to: CGPoint(x: m.x + 60, y: m.y))
+            c.move(to: CGPoint(x: m.x, y: m.y - 60)); c.line(to: CGPoint(x: m.x, y: m.y + 60))
+            NSColor.white.setStroke(); c.stroke()
         }
         let text = "Quit    macOS touches: \(appTouches.count) (max \(maxApp))    raw bridge fingers: \(rawTouches.count) (max \(maxRaw))    last gesture: \(lastGesture)"
         (text as NSString).draw(at: CGPoint(x: 16, y: bounds.height - 40),
