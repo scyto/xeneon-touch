@@ -31,7 +31,7 @@ typedef struct {
 } report_msg_t;
 
 typedef struct {
-    char text[96];
+    char text[160];
 } log_msg_t;
 
 static queue_t report_q, log_q;
@@ -69,7 +69,17 @@ static uint8_t mode_buf[3] = {INPUT_MODE_ID, 0x02, 0x00};
 static int mode_sets;
 static absolute_time_t second_set_at;
 static bool second_set_pending;
-static volatile uint32_t count_0d, count_other, count_forwarded, count_dropped;
+static volatile uint32_t count_0d, count_other, count_forwarded, count_dropped, count_ghost;
+static report_msg_t last_report;
+static bool last_had_tip;
+static absolute_time_t last_report_at;
+
+static bool any_tip(const uint8_t *r, uint8_t len)
+{
+    for (int k = 0; k < 10 && 1 + k * 5 < len; k++)
+        if (r[1 + k * 5] & 1) return true;
+    return false;
+}
 
 static void core1_main(void)
 {
@@ -85,6 +95,15 @@ static void core1_main(void)
 
     while (true) {
         tuh_task();
+        // Ghost-touch guard: the controller reports every ~8 ms while touched. If reports stop with fingers
+        // still down (lost lift report), send a lift so macOS doesn't keep phantom touches.
+        if (last_had_tip && absolute_time_diff_us(last_report_at, get_absolute_time()) > 150000) {
+            report_msg_t up = last_report;
+            for (int k = 0; k < 10 && 1 + k * 5 < up.len; k++) up.data[1 + k * 5] &= (uint8_t)~1;
+            queue_try_add(&report_q, &up);
+            last_had_tip = false;
+            count_ghost++;
+        }
         if (second_set_pending && time_reached(second_set_at)) {
             second_set_pending = false;
             tuh_hid_set_report(dig_addr, dig_idx, INPUT_MODE_ID, HID_REPORT_TYPE_FEATURE, mode_buf, sizeof mode_buf);
@@ -162,16 +181,22 @@ void tuh_hid_report_received_cb(uint8_t daddr, uint8_t idx, const uint8_t *repor
         report_msg_t m = {.len = (uint8_t)(len > sizeof m.data ? sizeof m.data : len)};
         memcpy(m.data, report, m.len);
         if (!queue_try_add(&report_q, &m)) count_dropped++;
+        last_report = m;
+        last_had_tip = any_tip(m.data, m.len);
+        last_report_at = get_absolute_time();
     } else {
         if (count_other++ < 3) blog("other report: idx %u id 0x%02x len %u\r\n", idx, len ? report[0] : 0, len);
     }
     tuh_hid_receive_report(daddr, idx);
 }
 
+static volatile uint32_t count_failed;
+
 void tuh_hid_report_failed_cb(uint8_t daddr, uint8_t idx, xfer_result_t result)
 {
-    blog("report failed idx %u result %d\r\n", idx, result);
-    (void)daddr;
+    if (count_failed++ < 10) blog("report failed idx %u result %d, re-arming\r\n", idx, result);
+    // Keep polling: without this a single transient error stops all touch input.
+    if (result != XFER_RESULT_ABORTED) tuh_hid_receive_report(daddr, idx);
 }
 
 //--------------------------------------------------------------------+
@@ -246,10 +271,11 @@ int main(void)
 
         if (time_reached(next_status)) {
             next_status = make_timeout_time_ms(5000);
-            blog("status: digitizer %s, lines GP%d/%d=%d%d GP2/3=%d%d, 0x0D %lu, other %lu, fwd %lu, drop %lu\r\n",
+            blog("status: digitizer %s, lines GP%d/%d=%d%d GP2/3=%d%d, 0x0D %lu, other %lu, fwd %lu, drop %lu, failed %lu, ghost-lifts %lu\r\n",
                  dig_idx != 0xff ? "up" : "down", BRIDGE_HOST_DP_PIN, BRIDGE_HOST_DP_PIN + 1,
                  gpio_get(BRIDGE_HOST_DP_PIN), gpio_get(BRIDGE_HOST_DP_PIN + 1), gpio_get(2), gpio_get(3), (unsigned long)count_0d, (unsigned long)count_other,
-                 (unsigned long)count_forwarded, (unsigned long)count_dropped);
+                 (unsigned long)count_forwarded, (unsigned long)count_dropped,
+                 (unsigned long)count_failed, (unsigned long)count_ghost);
         }
         tud_cdc_write_flush();
     }
