@@ -106,7 +106,7 @@ xcodegen generate
 scripts/build-app.sh build
 ```
 
-The driver needs DriverKit entitlements on your Apple Developer team. Bridge firmware: `bridge/build.sh`.
+The driver needs a paid Apple Developer account you own, with the DriverKit entitlements enabled for development. Bridge firmware: `bridge/build.sh`.
 
 ## Versions
 
