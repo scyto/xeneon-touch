@@ -58,6 +58,32 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
     }
 }
 
+// macOS 27's hidden switch for external touchscreens (backboardd feature flag). Needs a restart to take effect.
+enum TouchFeatureFlag {
+    static let dir = "/Library/Preferences/FeatureFlags/Domain"
+    static let path = dir + "/backboardd.plist"
+
+    static var enabled: Bool {
+        let d = NSDictionary(contentsOfFile: path) as? [String: Any]
+        return ((d?["SupportExternalTouchscreen"] as? [String: Any])?["Enabled"] as? Bool) == true
+    }
+
+    static func enable() -> String {
+        let pb = "/usr/libexec/PlistBuddy"
+        let cmd = "mkdir -p '\(dir)'; \(pb) -c 'Delete :SupportExternalTouchscreen' '\(path)' 2>/dev/null; " +
+                  "\(pb) -c 'Add :SupportExternalTouchscreen dict' -c 'Add :SupportExternalTouchscreen:Enabled bool true' '\(path)'"
+        if let e = DisplayFix.runAsAdmin(cmd) { return "Couldn't turn it on: \(e)" }
+        return enabled ? "Turned on. Restart the Mac to apply." : "Couldn't turn it on."
+    }
+
+    static func disable() -> String {
+        if let e = DisplayFix.runAsAdmin("/usr/libexec/PlistBuddy -c 'Delete :SupportExternalTouchscreen' '\(path)'") {
+            return "Couldn't turn it off: \(e)"
+        }
+        return "Turned off. Restart the Mac to apply."
+    }
+}
+
 // Version labels of the running pieces, read from the IORegistry.
 enum Versions {
     // The running driver's label, from its config service (personality key XeneonVersion).
@@ -188,6 +214,10 @@ private struct StatusRows: View {
         StatusRow(symbol: installer.installed.hasPrefix("Installed") ? "checkmark.seal.fill" : "exclamationmark.triangle",
                   color: installer.installed.contains("up to date") ? .green : .orange,
                   title: "Driver", detail: installer.installed)
+        if !TouchFeatureFlag.enabled {
+            StatusRow(symbol: "exclamationmark.triangle", color: .orange, title: "macOS touch support",
+                      detail: "Off. Turn it on in Settings, then restart.")
+        }
         if !agent.recoveryStatus.isEmpty {
             StatusRow(symbol: agent.recoveryStatus.hasPrefix("Recovered") ? "checkmark.circle" : "arrow.triangle.2.circlepath",
                       color: agent.recoveryStatus.hasPrefix("Recovered") ? .green : .orange,
@@ -228,11 +258,25 @@ private struct SettingsView: View {
     @ObservedObject var installer: Installer
     @State private var fixInstalled = DisplayFix.installed
     @State private var fixMessage = ""
+    @State private var flagOn = TouchFeatureFlag.enabled
+    @State private var flagMessage = ""
 
     var body: some View {
         Form {
             Section("Status") {
                 StatusRows(agent: agent, installer: installer)
+            }
+            Section {
+                LabeledContent("External touchscreen support", value: flagOn ? "On" : "Off")
+                HStack {
+                    Button("Turn On") { flagMessage = TouchFeatureFlag.enable(); flagOn = TouchFeatureFlag.enabled }.disabled(flagOn)
+                    Button("Turn Off") { flagMessage = TouchFeatureFlag.disable(); flagOn = TouchFeatureFlag.enabled }.disabled(!flagOn)
+                }
+                if !flagMessage.isEmpty { Text(flagMessage).font(.caption).foregroundStyle(.secondary) }
+            } header: {
+                Text("macOS")
+            } footer: {
+                Text("A hidden macOS 27 setting that lets external screens act as touchscreens. Required. Asks for your password; takes effect after a restart.").font(.caption)
             }
             Section {
                 HStack {
@@ -270,6 +314,6 @@ private struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
-        .onAppear { agent.refresh(); installer.refreshInstalled(); fixInstalled = DisplayFix.installed }
+        .onAppear { agent.refresh(); installer.refreshInstalled(); fixInstalled = DisplayFix.installed; flagOn = TouchFeatureFlag.enabled }
     }
 }

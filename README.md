@@ -30,22 +30,16 @@ See [docs/how-it-works.md](docs/how-it-works.md).
 ## Requirements
 
 - macOS 27 on Apple silicon.
-- macOS's external touchscreen support turned on (hidden setting, see Install step 1).
+- macOS's external touchscreen support turned on (a hidden setting; the app turns it on, Install step 3).
 - For multi-touch: a [Waveshare RP2350-USB-A](https://www.waveshare.com/wiki/RP2350-USB-A), a USB-C to USB-A
   adapter, and an HDMI cable.
 
 ## Install
 
-1. Turn on external touchscreen support, then restart:
-
-   ```
-   sudo mkdir -p /Library/Preferences/FeatureFlags/Domain
-   sudo /usr/libexec/PlistBuddy -c 'Add :SupportExternalTouchscreen dict' -c 'Add :SupportExternalTouchscreen:Enabled bool true' /Library/Preferences/FeatureFlags/Domain/backboardd.plist
-   ```
-
-2. Download `XeneonTouch-<version>.zip` from [Releases](../../releases), unzip it, and move Xeneon Touch to
+1. Download `XeneonTouch-<version>.zip` from [Releases](../../releases), unzip it, and move Xeneon Touch to
    Applications.
-3. Open Xeneon Touch. Click the hand icon in the menu bar, then **Settings**.
+2. Open Xeneon Touch. Click the hand icon in the menu bar, then **Settings**.
+3. Under macOS, click **Turn On** for external touchscreen support, then restart the Mac.
 4. Click **Install or Update** under Touch driver. Approve it in System Settings › General › Login Items &
    Extensions › Driver Extensions.
 5. Replug the Edge's touch cable (or the bridge).
@@ -114,3 +108,14 @@ obligations, ask for a commercial license. Contact [@scyto](https://github.com/s
 Contributors agree that their contributions may also be offered under the commercial license.
 
 Third-party components in the bridge firmware keep their own licenses: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+
+### Turning on touchscreen support by hand
+
+The app's **Turn On** button does this:
+
+```
+sudo mkdir -p /Library/Preferences/FeatureFlags/Domain
+sudo /usr/libexec/PlistBuddy -c 'Add :SupportExternalTouchscreen dict' -c 'Add :SupportExternalTouchscreen:Enabled bool true' /Library/Preferences/FeatureFlags/Domain/backboardd.plist
+```
+
+**Turn Off** deletes the `SupportExternalTouchscreen` key. Both need a restart.
