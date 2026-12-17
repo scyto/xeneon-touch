@@ -42,6 +42,7 @@ targets:
         DRIVERKIT_DEPLOYMENT_TARGET: "25.0"
         SDKROOT: driverkit
         SUPPORTED_PLATFORMS: driverkit
+        SKIP_INSTALL: YES   # embedded in the app; keeps archives a plain macOS app archive
         OTHER_LDFLAGS: "-framework DriverKit -framework HIDDriverKit"
         INFOPLIST_PREPROCESS: NO
     dependencies:

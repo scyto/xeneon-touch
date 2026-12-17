@@ -436,6 +436,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.alexbal.XeneonTouch.Driver;
 				PRODUCT_NAME = com.alexbal.XeneonTouch.Driver;
 				SDKROOT = driverkit;
+				SKIP_INSTALL = YES;
 				SUPPORTED_PLATFORMS = driverkit;
 			};
 			name = Debug;
@@ -456,6 +457,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.alexbal.XeneonTouch.Driver;
 				PRODUCT_NAME = com.alexbal.XeneonTouch.Driver;
 				SDKROOT = driverkit;
+				SKIP_INSTALL = YES;
 				SUPPORTED_PLATFORMS = driverkit;
 			};
 			name = Release;
