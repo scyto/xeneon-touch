@@ -20,7 +20,7 @@ jobs:
     name: Tag is on main
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { fetch-depth: 0 }
       - run: |
           git fetch -q origin main
@@ -34,7 +34,7 @@ jobs:
     needs: on-main
     runs-on: [self-hosted, macOS]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { fetch-depth: 0 }
       - name: Version
         run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
@@ -62,7 +62,7 @@ jobs:
       #       --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait
       #     xcrun stapler staple build/export/XeneonTouch.app
       #     ditto -c -k --keepParent build/export/XeneonTouch.app "build/XeneonTouch-$VERSION.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: app, path: "build/XeneonTouch-*.zip" }
 
   publish:
@@ -70,7 +70,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { path: dist, merge-multiple: true }
       - name: Create release
         env: { GH_TOKEN: "${{ github.token }}" }

@@ -36,6 +36,10 @@ final class XeneonAgent: ObservableObject {
     private var lastSent: SentConfig?
     private var reconnectedFor: String?
     private var nativeModes: [CGDirectDisplayID: (w: Int, h: Int)] = [:]
+    // Registry path of the display connection the Xeneon Edge was last seen on, so recovery only switches the input
+    // of that display (other monitors and capture devices also use the placeholder EDID).
+    private var xeneonAVPath: String?
+    private var xeneonAVPathStale = true   // re-read after display changes while the Xeneon Edge is present
 
     private func set<T: Equatable>(_ kp: ReferenceWritableKeyPath<XeneonAgent, T>, _ v: T) {
         if self[keyPath: kp] != v { self[keyPath: kp] = v }
@@ -55,6 +59,7 @@ final class XeneonAgent: ObservableObject {
             let agent = Unmanaged<XeneonAgent>.fromOpaque(ctx).takeUnretainedValue()
             DispatchQueue.main.async {
                 agent.nativeModes.removeAll()
+                agent.xeneonAVPathStale = true
                 agent.scheduleRefresh(after: 1)   // one refresh per burst of callbacks
             }
         }, Unmanaged.passUnretained(self).toOpaque())
@@ -188,6 +193,10 @@ final class XeneonAgent: ObservableObject {
         if let x {
             // The Xeneon Edge is back with its real EDID: drop a stale failure.
             if case .failed = recovery, !recovering { set(\.recovery, .idle) }
+            if xeneonAVPathStale, let path = DDC.services(vendor: UInt32(XT_DISPLAY_VENDOR), product: UInt32(XT_DISPLAY_PRODUCT)).first?.path {
+                xeneonAVPath = path
+                xeneonAVPathStale = false
+            }
             configure(x)
         } else {
             configured = false
@@ -245,6 +254,7 @@ final class XeneonAgent: ObservableObject {
         recovering = true
         lastRecovery = Date()
         set(\.recovery, .recovering(attempt: 0))
+        let knownPath = xeneonAVPath
         recoveryQueue.async {
             // Give the Xeneon Edge time to finish booting after a power cycle before poking it; an attempt made
             // while it is still starting up doesn't take. Retry a few times.
@@ -253,7 +263,10 @@ final class XeneonAgent: ObservableObject {
             let vendor = UInt32(XT_PLACEHOLDER_VENDOR), product = UInt32(XT_PLACEHOLDER_PRODUCT)
             while attempts < 3 && Self.placeholderPresent() {
                 attempts += 1
-                guard let av = DDC.serviceForEDID(vendor: vendor, product: product) else { break }
+                // The connection the Xeneon Edge was on; failing that, the only placeholder display. Never guess
+                // between several.
+                let found = DDC.services(vendor: vendor, product: product)
+                guard let av = (found.first { $0.path == knownPath } ?? (found.count == 1 ? found.first : nil))?.av else { break }
                 let n = attempts
                 DispatchQueue.main.async { self.set(\.recovery, .recovering(attempt: n)) }
                 DDC.write(av, vcp: 0x60, value: 0x0F)   // input: DisplayPort / USB-C
@@ -282,23 +295,27 @@ private func IOAVServiceCopyEDID(_ service: CFTypeRef, _ edid: UnsafeMutablePoin
 private func IOAVServiceWriteI2C(_ service: CFTypeRef, _ chip: UInt32, _ offset: UInt32, _ buf: UnsafePointer<UInt8>, _ len: UInt32) -> IOReturn
 
 enum DDC {
-    // Finds the external display's AV service whose EDID has the given vendor/product codes.
-    static func serviceForEDID(vendor: UInt32, product: UInt32) -> CFTypeRef? {
+    // External displays' AV services whose EDID has the given vendor/product codes, with their registry paths.
+    static func services(vendor: UInt32, product: UInt32) -> [(av: CFTypeRef, path: String)] {
         var it: io_iterator_t = 0
-        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceNameMatching("DCPAVServiceProxy"), &it) == KERN_SUCCESS else { return nil }
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceNameMatching("DCPAVServiceProxy"), &it) == KERN_SUCCESS else { return [] }
         defer { IOObjectRelease(it) }
+        var out: [(CFTypeRef, String)] = []
         while case let s = IOIteratorNext(it), s != 0 {
             defer { IOObjectRelease(s) }
-            let loc = IORegistryEntryCreateCFProperty(s, "Location" as CFString, nil, 0)?.takeRetainedValue() as? String
-            guard loc == "External", let av = IOAVServiceCreateWithService(nil, s)?.takeRetainedValue() else { continue }
+            guard IOKitLookup.stringProperty(s, "Location") == "External",
+                  let av = IOAVServiceCreateWithService(nil, s)?.takeRetainedValue() else { continue }
             var edid: Unmanaged<CFData>?
             guard IOAVServiceCopyEDID(av, &edid) == kIOReturnSuccess, let data = edid?.takeRetainedValue() as Data?,
                   data.count >= 12 else { continue }
             let v = UInt32(data[8]) << 8 | UInt32(data[9])
             let p = UInt32(data[10]) | UInt32(data[11]) << 8
-            if v == vendor && p == product { return av }
+            guard v == vendor && p == product else { continue }
+            var path = [CChar](repeating: 0, count: 512)
+            IORegistryEntryGetPath(s, kIOServicePlane, &path)
+            out.append((av, String(cString: path)))
         }
-        return nil
+        return out
     }
 
     // VCP "set feature" packet: 0x51 source, length 0x84, opcode 0x03, VCP code, value hi/lo, checksum.

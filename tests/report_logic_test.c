@@ -17,6 +17,20 @@ int main(void)
     report_clear_tips(r, sizeof r);
     CHECK(!report_any_tip(r, sizeof r));
     CHECK(r[1 + 9 * XT_CONTACT_SIZE] == 0x90);   // id kept
+    uint8_t five[XT_MULTITOUCH_REPORT_LEN] = {XT_REPORT_MULTITOUCH};
+    for (int k = 0; k < 5; k++) five[1 + k * XT_CONTACT_SIZE] = (uint8_t)(k << 4 | 1);
+    CHECK(report_tip_count(five, sizeof five) == 5);
+    CHECK(report_tip_count(five, 1 + 2 * XT_CONTACT_SIZE) == 2);
+    uint8_t moved[XT_MULTITOUCH_REPORT_LEN];
+    memcpy(moved, five, sizeof five);
+    CHECK(report_fingers_still(five, moved, sizeof five, 300));
+    moved[1 + 2 * XT_CONTACT_SIZE + 1] = 200;   // finger 2 moves 200 in X
+    CHECK(report_fingers_still(five, moved, sizeof five, 300));
+    moved[1 + 2 * XT_CONTACT_SIZE + 2] = 2;     // ... and 512 more
+    CHECK(!report_fingers_still(five, moved, sizeof five, 300));
+    memcpy(moved, five, sizeof five);
+    moved[1 + 4 * XT_CONTACT_SIZE] = 0x40;      // finger 4 lifted
+    CHECK(!report_fingers_still(five, moved, sizeof five, 300));
     printf("bridge report logic: %s\n", failures ? "FAILED" : "ok");
     return failures ? 1 : 0;
 }

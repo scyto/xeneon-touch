@@ -151,9 +151,11 @@ enum DisplayFix {
 
     static func install() -> String {
         do {
-            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("xeneon-override.plist")
-            try plistData().write(to: tmp)
-            if let e = Privileged.run("mkdir -p '\(dir)' && cp '\(tmp.path)' '\(path)' && chown root:wheel '\(path)' && chmod 644 '\(path)'") {
+            // The content travels inside the root command (base64 has no shell metacharacters), never through a file
+            // another process could swap, and lands with an atomic rename.
+            let b64 = try plistData().base64EncodedString()
+            if let e = Privileged.run("mkdir -p '\(dir)' && echo '\(b64)' | /usr/bin/base64 -D > '\(path).new' && " +
+                                      "chown root:wheel '\(path).new' && chmod 644 '\(path).new' && mv -f '\(path).new' '\(path)'") {
                 return "Display fix failed: \(e)"
             }
             return "Display fix installed. Unplug and replug the Xeneon Edge (or restart), then pick 2560 x 720 in Displays."

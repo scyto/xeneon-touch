@@ -18,11 +18,17 @@ switch, and presents the same touch digitizer to the Mac as "Xeneon Touch Bridge
 1. Hold **BOOT** and plug the board's USB-C into the Mac. A drive named `RP2350` appears.
 2. Copy `xeneon_bridge.uf2` from the [latest release](https://github.com/scyto/xeneon-touch/releases) onto it. The board restarts with the firmware.
 
-To update later without the button, send `BOOT` over the board's serial port, then copy the new file:
+To update later without the button:
+
+1. Find the bridge's serial port: `ls /dev/cu.usbmodem*` (unplug the bridge and compare if there are several).
+2. Send `BOOT` to it. Touch pauses. Within 15 s, hold five fingers still on the Xeneon Edge for 3 s. The board restarts as `RP2350`.
+3. Copy the new file onto it.
 
 ```
-printf BOOT > /dev/cu.usbmodem*
+printf 'BOOT\n' > /dev/cu.usbmodemXXXX
 ```
+
+Any program on the Mac can write to the serial port, so `BOOT` alone only arms the update. The bridge counts the fingers from the touch controller's own reports, which nothing on the Mac can produce. Touch pauses while armed, so an update you didn't start is obvious, and no app can lead you into the hold.
 
 ## Log
 
@@ -41,7 +47,7 @@ status: digitizer up, ... 0x0D 1872, other 0, fwd 1872, drop 0, failed 0, ghost-
 | `ghost-lifts` | Times the board lifted fingers after the controller went silent mid-touch |
 | `mouse` / `re-switch` | Controller fell back to mouse mode / times the board switched it back |
 
-Send `MODE` to resend the multi-touch switch by hand.
+Send `MODE` (a line, like `BOOT`) to resend the multi-touch switch by hand.
 
 ## Behaviour
 

@@ -1,0 +1,21 @@
+name: Main source
+
+# Pull requests into main must come from this repository's dev branch. Required by the "Protect main" ruleset.
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  source:
+    name: Source is dev
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ] || [ "$HEAD_REF" != dev ]; then
+            echo "::error::Pull requests into main come from $GITHUB_REPOSITORY:dev (this one: $HEAD_REPO:$HEAD_REF)"; exit 1
+          fi
