@@ -22,8 +22,25 @@ struct XeneonTouchMT_IVars {
     uint32_t scaleX, scaleY;     // per-mille, see Info.plist
     Contact contacts[16];        // indexed by contact id (4 bits)
     uint32_t reports;
-    uint32_t nextIdent;          // fresh identifier per touch, so a quick lift + retouch is a new finger
+    uint32_t nextIdent;          // last identifier handed out (1..kMaxIdentifier), see newIdentifier()
 };
+
+// WindowServer indexes touch paths by identifier and rejects identifiers >= 30 ("MAX_PATH_COUNT").
+// Hand out identifiers round-robin in 1..29, skipping any still in use, so a quick lift + retouch gets a
+// different identifier than the finger that just lifted, without ever running past the limit.
+static constexpr uint32_t kMaxIdentifier = 29;
+
+static uint32_t newIdentifier(XeneonTouchMT_IVars *iv)
+{
+    for (uint32_t tries = 0; tries < kMaxIdentifier; tries++) {
+        iv->nextIdent = iv->nextIdent % kMaxIdentifier + 1;
+        bool used = false;
+        for (uint32_t i = 0; i < 16; i++)
+            if (iv->contacts[i].down && iv->contacts[i].ident == iv->nextIdent) used = true;
+        if (!used) return iv->nextIdent;
+    }
+    return iv->nextIdent;
+}
 
 bool XeneonTouchMT::init()
 {
@@ -143,10 +160,7 @@ void XeneonTouchMT::handleReport(uint64_t timestamp, uint8_t *report, uint32_t r
         if (seen[id]) continue;
         seen[id] = true;
         if (!down && !st.down) continue;          // repeated lift for a finger already up
-        if (down && !st.down) {                   // new finger: new identifier
-            if (++ivars->nextIdent == 0) ivars->nextIdent = 1;
-            st.ident = ivars->nextIdent;
-        }
+        if (down && !st.down) st.ident = newIdentifier(ivars);   // new finger: new identifier
         IOFixed x = down ? (IOFixed)(((uint64_t)rx << 16) * ivars->scaleX / 1000 / kMaxX) : st.x;
         IOFixed y = down ? (IOFixed)(((uint64_t)ry << 16) * ivars->scaleY / 1000 / kMaxY) : st.y;
 
