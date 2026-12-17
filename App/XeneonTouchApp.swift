@@ -31,23 +31,34 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
         OSSystemExtensionManager.shared.submitRequest(r)
     }
 
+    // One state, one next step. Ordered so only the first thing the user must do is shown.
+    enum Step { case none, install, approve, restart, update, replug }
+    @Published var step: Step = .none
+    @Published var buildInstalled: String?
+
     func request(_ r: OSSystemExtensionRequest, foundProperties properties: [OSSystemExtensionProperties]) {
         let active = properties.filter { $0.isEnabled && !$0.isUninstalling }
-        guard let p = active.max(by: { (Int($0.bundleVersion) ?? 0) < (Int($1.bundleVersion) ?? 0) }) else {
-            installed = "Not installed (this app contains version \(Self.bundledVersion))."
-            return
-        }
-        let waiting = p.isAwaitingUserApproval ? ", waiting for approval in System Settings" : ""
-        let note = p.bundleVersion == Self.bundledVersion ? "up to date"
-                 : "this app contains version \(Self.bundledVersion), click Install driver to update"
-        if properties.contains(where: { $0.isUninstalling }) {
-            installed = "Build \(p.bundleVersion) installed; an older build is still being removed. Restart the Mac to finish updating."
-            return
-        }
-        installed = "Installed: build \(p.bundleVersion)\(waiting), \(note)."
-        // The running driver can lag behind the installed one until it's reloaded.
-        if let running = Versions.runningBuild(), running != p.bundleVersion {
-            installed += " Running: build \(running). Unplug the Xeneon Edge's USB-C cable (or the Pico bridge) and plug it back in; restart if that doesn't switch it."
+        let p = active.max(by: { (Int($0.bundleVersion) ?? 0) < (Int($1.bundleVersion) ?? 0) })
+        buildInstalled = p?.bundleVersion
+        let running = Versions.runningBuild()
+        if p == nil {
+            step = .install
+            installed = "Not installed."
+        } else if p!.isAwaitingUserApproval {
+            step = .approve
+            installed = "Waiting for your approval in System Settings › General › Login Items & Extensions › Driver Extensions."
+        } else if properties.contains(where: { $0.isUninstalling }) {
+            step = .restart
+            installed = "An older version is still loaded. Restart the Mac to finish the update."
+        } else if p!.bundleVersion != Self.bundledVersion {
+            step = .update
+            installed = "Build \(p!.bundleVersion). An update (build \(Self.bundledVersion)) is ready."
+        } else if let running, running != p!.bundleVersion {
+            step = .replug
+            installed = Self.replugHint(prefix: "Build \(p!.bundleVersion) installed but not loaded yet.")
+        } else {
+            step = .none
+            installed = "Build \(p!.bundleVersion), up to date."
         }
     }
 
@@ -66,14 +77,15 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
         status = "Approve it in System Settings > General > Login Items & Extensions > Driver Extensions"
     }
     func request(_ r: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
-        status = result == .completed ? Installer.replugHint(prefix: "Installed.") : "Installed. Restart the Mac to finish."
+        status = ""
         refreshInstalled()
     }
     func request(_ r: OSSystemExtensionRequest, didFailWithError error: Error) {
         if r.identifier == driverID, (error as NSError).code == OSSystemExtensionError.Code.unsupportedParentBundleLocation.rawValue {
             status = "Move XeneonTouch to the Applications folder first."
         } else if (error as NSError).code == OSSystemExtensionError.Code.extensionNotFound.rawValue {
-            status = "macOS is still removing an older driver. Restart the Mac, then try again."
+            status = ""
+            refreshInstalled()
         } else { status = "Failed: \(error.localizedDescription)" }
     }
 }
@@ -259,8 +271,8 @@ private struct StatusRows: View {
         let touching = agent.touch.hasPrefix("Multi-touch") || agent.touch.hasPrefix("Single touch")
         StatusRow(symbol: touching ? "hand.point.up.left.fill" : "hand.point.up.left",
                   color: touching ? .green : .secondary, title: "Touch", detail: agent.touch.isEmpty ? "…" : agent.touch)
-        StatusRow(symbol: installer.installed.hasPrefix("Installed") ? "checkmark.seal.fill" : "exclamationmark.triangle",
-                  color: installer.installed.contains("up to date") ? .green : .orange,
+        StatusRow(symbol: installer.step == .none ? "checkmark.seal.fill" : "exclamationmark.triangle",
+                  color: installer.step == .none ? .green : .orange,
                   title: "Driver", detail: installer.installed)
         if !TouchFeatureFlag.enabled {
             StatusRow(symbol: "exclamationmark.triangle", color: .orange, title: "macOS touch support",
@@ -327,15 +339,19 @@ private struct SettingsView: View {
                 Text("A hidden macOS 27 setting that lets external screens act as touchscreens. Required. Asks for your password; takes effect after a restart.").font(.caption)
             }
             Section {
+                Text(installer.installed)
                 HStack {
-                    Button("Install or Update") { installer.activate() }
-                    Button("Remove") { installer.deactivate() }
+                    switch installer.step {
+                    case .install: Button("Install") { installer.activate() }
+                    case .update: Button("Update") { installer.activate() }
+                    default: EmptyView()
+                    }
+                    Spacer()
+                    if installer.buildInstalled != nil { Button("Remove") { installer.deactivate() } }
                 }
                 if !installer.status.isEmpty { Text(installer.status).font(.caption).foregroundStyle(.secondary) }
             } header: {
                 Text("Touch driver")
-            } footer: {
-                Text("After installing, unplug the Xeneon Edge's USB-C cable (or the Pico bridge) and plug it back in.").font(.caption)
             }
             Section {
                 LabeledContent("Resolution fix", value: fixInstalled ? "Installed" : "Not installed")
