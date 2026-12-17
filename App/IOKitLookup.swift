@@ -5,6 +5,7 @@ import IOKit
 enum IOKitLookup {
     static let bridge = (vid: Int(XT_BRIDGE_VID), pid: Int(XT_BRIDGE_PID))
     static let controller = (vid: Int(XT_CONTROLLER_VID), pid: Int(XT_CONTROLLER_PID))
+    static let bridgeBootloader = (vid: 0x2E8A, pid: 0x000F)   // RP2350 UF2 bootloader (Raspberry Pi)
 
     static func usbMatching(vid: Int, pid: Int) -> NSMutableDictionary {
         let m = IOServiceMatching("IOUSBHostDevice") as NSMutableDictionary

@@ -72,15 +72,26 @@ final class XeneonAgent: ObservableObject {
             IOKitLookup.userClassMatching("IOHIDEventService", "XeneonTouchMT"),
             IOKitLookup.usbMatching(vid: IOKitLookup.bridge.vid, pid: IOKitLookup.bridge.pid),
             IOKitLookup.usbMatching(vid: IOKitLookup.controller.vid, pid: IOKitLookup.controller.pid),
+            IOKitLookup.usbMatching(vid: IOKitLookup.bridgeBootloader.vid, pid: IOKitLookup.bridgeBootloader.pid),
         ]
+        // A terminated notification arrives when termination starts, while the service is still in the registry, so
+        // look again a little later.
+        let matched: IOServiceMatchingCallback = { ctx, it in
+            while case let s = IOIteratorNext(it), s != 0 { IOObjectRelease(s) }
+            guard let ctx else { return }
+            Unmanaged<XeneonAgent>.fromOpaque(ctx).takeUnretainedValue().scheduleRefresh(after: 0.5)
+        }
+        let terminated: IOServiceMatchingCallback = { ctx, it in
+            while case let s = IOIteratorNext(it), s != 0 { IOObjectRelease(s) }
+            guard let ctx else { return }
+            Unmanaged<XeneonAgent>.fromOpaque(ctx).takeUnretainedValue().scheduleRefresh(after: 2.5)
+        }
         for match in watched {
             for type in [kIOMatchedNotification, kIOTerminatedNotification] {
                 var it: io_iterator_t = 0
-                IOServiceAddMatchingNotification(notifyPort, type, match.copy() as! NSDictionary, { ctx, it in
-                    while case let s = IOIteratorNext(it), s != 0 { IOObjectRelease(s) }
-                    guard let ctx else { return }
-                    Unmanaged<XeneonAgent>.fromOpaque(ctx).takeUnretainedValue().scheduleRefresh(after: 0.5)
-                }, Unmanaged.passUnretained(self).toOpaque(), &it)
+                IOServiceAddMatchingNotification(notifyPort, type, match.copy() as! NSDictionary,
+                                                 type == kIOMatchedNotification ? matched : terminated,
+                                                 Unmanaged.passUnretained(self).toOpaque(), &it)
                 while case let s = IOIteratorNext(it), s != 0 { IOObjectRelease(s) }   // arms the notification
                 iterators.append(it)
             }
@@ -171,6 +182,7 @@ final class XeneonAgent: ObservableObject {
                                                       IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)) as? Int
             if !hasUUID { waiting = true } else if vid == IOKitLookup.bridge.vid { bridge = true } else if cls == "XeneonTouch" { direct = true }
         }
+        if IOKitLookup.isPresent(vid: IOKitLookup.bridgeBootloader.vid, pid: IOKitLookup.bridgeBootloader.pid) { return .bridgeUpdating }
         if bridge { return .multiTouch }
         if direct { return .singleTouch }
         if waiting { return .waitingForDisplay }
