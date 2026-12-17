@@ -47,6 +47,13 @@ See [docs/how-it-works.md](docs/how-it-works.md).
 7. Single-cable setup only: click **Install** under Display, then unplug the Xeneon Edge's USB-C cable, plug it
    back in, and choose 2560 × 720 in System Settings › Displays.
 
+### Testing touch
+
+Click the hand icon › **Test Touch** (or Settings › Test Touch). A full-screen test opens on the Xeneon Edge:
+coloured rings show each finger the touch controller reports, a white crosshair shows where macOS clicks, and
+the top line counts fingers and names the gesture macOS recognises (pinch, rotate, scroll, long press). Press
+Esc or Close to exit.
+
 ### Updating
 
 When a newer driver is in the app, Settings › Touch driver shows **Update**. Click it, then unplug the Xeneon
