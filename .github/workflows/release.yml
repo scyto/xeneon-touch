@@ -13,7 +13,7 @@ on:
     tags: ['v*']
 
 env:
-  EXPORT_METHOD: development   # becomes developer-id once Apple approves the DriverKit entitlements
+  EXPORT_METHOD: debugging     # development signing; becomes developer-id once Apple approves the DriverKit entitlements
 
 jobs:
   firmware:
@@ -73,6 +73,6 @@ jobs:
       - name: Create release
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          PRE=""; [ "$EXPORT_METHOD" = development ] && PRE="--prerelease"
+          PRE=""; [ "$EXPORT_METHOD" != developer-id ] && PRE="--prerelease"
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
             --generate-notes $PRE
