@@ -54,7 +54,8 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
         } else if p!.bundleVersion != Self.bundledVersion {
             step = .update
             installed = "Build \(p!.bundleVersion). An update (build \(Self.bundledVersion)) is ready."
-        } else if let running, running != p!.bundleVersion {
+        } else if running != p!.bundleVersion && XeneonAgent.touchControllerPresent() {
+            // Installed but not serving the connected touch controller yet (just installed, or an older build).
             step = .replug
             installed = Self.replugHint(prefix: "Build \(p!.bundleVersion) installed but not loaded yet.")
         } else {
