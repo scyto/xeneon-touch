@@ -141,22 +141,29 @@ final class XeneonAgent: ObservableObject {
     // display during that window.
     func recoverPlaceholder() {
         guard !recovering, Date().timeIntervalSince(lastRecovery) > 60 else { return }
-        guard let av = DDC.serviceForEDID(vendor: Self.placeholderVendor, product: Self.placeholderProduct) else {
-            recoveryStatus = "Placeholder EDID detected, but no DDC route to the display."
-            return
-        }
         recovering = true
         lastRecovery = Date()
         recoveryStatus = "Xeneon came up with a placeholder EDID: re-initialising its HDMI input…"
         DispatchQueue.global().async {
-            let ok1 = DDC.write(av, vcp: 0x60, value: 0x0F)   // input: DisplayPort / USB-C
-            Thread.sleep(forTimeInterval: 5)
-            let ok2 = DDC.write(av, vcp: 0x60, value: 0x11)   // input: HDMI 1
-            Thread.sleep(forTimeInterval: 20)
+            // Give the Xeneon time to finish booting after a power cycle before poking it; an attempt made
+            // while it is still starting up doesn't take. Retry a few times.
+            Thread.sleep(forTimeInterval: 10)
+            var attempts = 0, ok = (false, false)
+            while attempts < 3 && Self.placeholderPresent() {
+                attempts += 1
+                guard let av = DDC.serviceForEDID(vendor: Self.placeholderVendor, product: Self.placeholderProduct) else { break }
+                DispatchQueue.main.async { self.recoveryStatus = "Placeholder EDID: re-initialising the Xeneon's HDMI input (attempt \(attempts))…" }
+                let a = DDC.write(av, vcp: 0x60, value: 0x0F)   // input: DisplayPort / USB-C
+                Thread.sleep(forTimeInterval: 5)
+                let b = DDC.write(av, vcp: 0x60, value: 0x11)   // input: HDMI 1
+                ok = (a, b)
+                // The Xeneon acts on the switch ~10 s later and re-appears with its real EDID; leave it alone.
+                for _ in 0..<25 where Self.placeholderPresent() { Thread.sleep(forTimeInterval: 1) }
+            }
             DispatchQueue.main.async {
                 self.recovering = false
                 self.recoveryStatus = Self.placeholderPresent()
-                    ? "Recovery didn't take (DDC \(ok1)/\(ok2)). Replug the HDMI cable."
+                    ? "Recovery didn't take after \(attempts) attempts (DDC \(ok.0)/\(ok.1)). Replug the HDMI cable."
                     : "Recovered the Xeneon's HDMI EDID at \(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short))."
                 self.refresh()
             }
