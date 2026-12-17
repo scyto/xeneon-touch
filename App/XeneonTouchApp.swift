@@ -40,7 +40,10 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
         let active = properties.filter { $0.isEnabled && !$0.isUninstalling }
         let p = active.max(by: { (Int($0.bundleVersion) ?? 0) < (Int($1.bundleVersion) ?? 0) })
         buildInstalled = p?.bundleVersion
-        let running = Versions.runningBuild()
+        // Show release labels (v1.2.3 / dev-<sha>), not build numbers. Build numbers still decide "newer".
+        let installedLabel = p.flatMap { Bundle(url: $0.url)?.object(forInfoDictionaryKey: "XeneonVersion") as? String }
+            ?? p.map { "build \($0.bundleVersion)" } ?? ""
+        let runningLabel = Versions.runningDriver()
         if p == nil {
             step = .install
             installed = "Not installed."
@@ -53,14 +56,14 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
             installed = "An older version is still loaded. Restart the Mac to finish the update."
         } else if p!.bundleVersion != Self.bundledVersion {
             step = .update
-            installed = "Build \(p!.bundleVersion). An update (build \(Self.bundledVersion)) is ready."
-        } else if running != p!.bundleVersion && XeneonAgent.touchControllerPresent() {
-            // Installed but not serving the connected touch controller yet (just installed, or an older build).
+            installed = "\(installedLabel) installed. Update to \(Self.appLabel) is ready."
+        } else if runningLabel != installedLabel && XeneonAgent.touchControllerPresent() {
+            // Installed but not serving the connected touch controller yet.
             step = .replug
-            installed = "Build \(p!.bundleVersion) installed but not loaded yet. Click Reconnect (or unplug the touch device and plug it back in)."
+            installed = "\(installedLabel) installed but not loaded yet. Click Reconnect (or unplug the touch device and plug it back in)."
         } else {
             step = .none
-            installed = "Build \(p!.bundleVersion), up to date."
+            installed = "\(installedLabel), up to date."
         }
     }
 
@@ -137,32 +140,6 @@ enum Versions {
         // Builds before version stamping have no label: report that rather than "not running".
         return IORegistryEntryCreateCFProperty(s, "XeneonVersion" as CFString, nil, 0)?.takeRetainedValue() as? String
             ?? "older build (restart to load the new one)"
-    }
-
-    // Build number (CFBundleVersion) of the driver code that is actually running: the dext bundle whose
-    // code hash matches the running touch service's IOUserServerCDHash.
-    static func runningBuild() -> String? {
-        let m = IOServiceMatching("IOUserService") as NSMutableDictionary
-        m["IOPropertyMatch"] = ["IOUserClass": "XeneonConfig"]
-        let s = IOServiceGetMatchingService(kIOMainPortDefault, m)
-        guard s != 0 else { return nil }
-        defer { IOObjectRelease(s) }
-        let props = IORegistryEntryCreateCFProperty(s, "IOMatchedPersonality" as CFString, nil, 0)?.takeRetainedValue() as? [String: Any]
-        guard let hash = props?["IOUserServerCDHash"] as? String else { return nil }
-        // Installed copies live under /Library/SystemExtensions/<uuid>/<id>.dext; find the one with this hash.
-        let root = URL(fileURLWithPath: "/Library/SystemExtensions")
-        for dir in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
-            let dext = dir.appendingPathComponent("\(driverID).dext")
-            var code: SecStaticCode?
-            guard SecStaticCodeCreateWithPath(dext as CFURL, [], &code) == errSecSuccess, let code else { continue }
-            var info: CFDictionary?
-            guard SecCodeCopySigningInformation(code, [], &info) == errSecSuccess,
-                  let d = info as? [String: Any], let cd = d[kSecCodeInfoUnique as String] as? Data else { continue }
-            if cd.map({ String(format: "%02x", $0) }).joined() == hash {
-                return Bundle(url: dext)?.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-            }
-        }
-        return nil
     }
 
     // The bridge firmware's label, carried in its USB serial number string.
