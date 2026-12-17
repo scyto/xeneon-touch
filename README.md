@@ -12,7 +12,7 @@ Not affiliated with Corsair.
 | Part | Folder | Does |
 | --- | --- | --- |
 | Driver | `Driver/` | DriverKit driver. Presents the Xeneon Edge's touch controller to macOS as a touchscreen. |
-| App | `App/` | Menu bar app. Installs the driver, keeps it configured, fixes the USB-C resolution, recovers the HDMI input. |
+| App | `App/` | Menu bar app. Installs the driver, keeps it configured, fixes the USB-C resolution, recovers the HDMI input, keeps the Dock on the main display. |
 | Bridge | `bridge/` | Firmware for a $10 RP2350 board that sits between the Xeneon Edge's USB-C cable and the Mac. Unlocks multi-touch. |
 | Tools | `tools/` | Diagnostics and a multi-touch demo. |
 
@@ -20,7 +20,7 @@ Not affiliated with Corsair.
 
 | Touch scenario | Setup | Cables |
 | --- | --- | --- |
-| One finger: tap, drag, hold | Single cable | USB-C for video and touch |
+| One finger: tap, drag, hold | Single cable | USB-C for video and touch (no bridge needed) |
 | 10 fingers and gestures | Dual cables | HDMI for video, USB-C for touch through the Pico bridge |
 
 Why the bridge: the touch controller only sends multi-touch data if the host connects to it in a specific way.
@@ -30,7 +30,7 @@ See [docs/how-it-works.md](docs/how-it-works.md).
 ## Requirements
 
 - macOS 27 on Apple silicon.
-- macOS's external touchscreen support turned on (a hidden setting; the app turns it on, Install step 3).
+- macOS's external touchscreen support turned on (a hidden setting; the app turns it on, Install step 3; manual steps in [docs/how-it-works.md](docs/how-it-works.md#turning-on-touchscreen-support-by-hand)).
 - For 10-finger touch (dual cables): a [Waveshare RP2350-USB-A](https://www.waveshare.com/wiki/RP2350-USB-A), a USB-C to USB-A
   adapter, and an HDMI cable.
 
@@ -42,34 +42,41 @@ See [docs/how-it-works.md](docs/how-it-works.md).
 3. Under macOS, click **Turn On** for external touchscreen support, then restart the Mac.
 4. Under Touch driver, click **Install**. Approve it in System Settings › General › Login Items & Extensions ›
    Driver Extensions.
-5. Unplug the Xeneon Edge's USB-C cable (or the Pico bridge) from the Mac and plug it back in.
+5. The app reconnects the touch device in software so the driver loads. If the Driver line offers
+   **Reconnect**, click it.
 6. Turn on **Start at login**. The app must run for touch to work.
 7. Single-cable setup only: click **Install** under Display, then unplug the Xeneon Edge's USB-C cable, plug it
    back in, and choose 2560 × 720 in System Settings › Displays.
 
+### Testing touch
+
+Click the hand icon › **Test Touch** (or Settings › Test Touch). A full-screen test opens on the Xeneon Edge:
+coloured rings show each finger the touch controller reports, a white crosshair shows where macOS clicks, and
+the top line counts fingers and names the gesture macOS recognises (pinch, rotate, scroll, long press). Press
+Esc or Close to exit.
+
+### Keeping the Dock on the main display
+
+With "Displays have separate Spaces" on, macOS moves a bottom Dock to any display whose bottom edge the pointer
+rests on. With the Xeneon Edge below the main display, that happens often. macOS has no setting to pin the Dock,
+so the app keeps the pointer a few pixels off the Xeneon Edge's bottom edge (Settings › General › Keep the Dock
+on the main display, on by default). No permissions needed.
+
+If the Dock still ends up on the Xeneon Edge, push the pointer down on a part of the main display's bottom edge
+that has no screen below it.
+
 ### Updating
 
-When a newer driver is in the app, Settings › Touch driver shows **Update**. Click it, then unplug the Xeneon
-Edge's USB-C cable (or the Pico bridge) and plug it back in. The Driver line always shows the one next step:
-Install, approve, restart, Update, replug, or "up to date".
+When a newer driver is in the app, Settings › Touch driver shows **Update**. Click it. The app then reconnects
+the touch device in software (a USB re-enumeration) so the new driver loads; no cable unplugging needed. The
+Driver line always shows the one next step: Install, approve, restart, Update, Reconnect, or "up to date".
 
 Note: unplugging the Pico bridge also power-cycles the Xeneon Edge. Its HDMI input may then come back with a
 placeholder EDID; the app recovers it within about 30 seconds.
 
 > **Early builds:** until Apple approves this project's driver entitlements, releases are development-signed
-> and install only on Macs registered to the developer's team. To try it now, build it with your own Apple
-> Developer account (see Build). Watch Releases for a Developer ID build.
-
-### Turning on touchscreen support by hand
-
-The app's **Turn On** button does this:
-
-```
-sudo mkdir -p /Library/Preferences/FeatureFlags/Domain
-sudo /usr/libexec/PlistBuddy -c 'Add :SupportExternalTouchscreen dict' -c 'Add :SupportExternalTouchscreen:Enabled bool true' /Library/Preferences/FeatureFlags/Domain/backboardd.plist
-```
-
-**Turn Off** deletes the `SupportExternalTouchscreen` key. Both need a restart.
+> and install only on Macs registered to the developer's team. To try it now, build it on a paid Apple Developer
+> account you own (see Build). Watch Releases for a Developer ID build.
 
 ## Multi-touch bridge
 
@@ -99,7 +106,7 @@ xcodegen generate
 scripts/build-app.sh build
 ```
 
-The driver needs DriverKit entitlements on your Apple Developer team. Bridge firmware: `bridge/build.sh`.
+The driver needs a paid Apple Developer account you own, with the DriverKit entitlements enabled for development. Bridge firmware: `bridge/build.sh`.
 
 ## Versions
 
