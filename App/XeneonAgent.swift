@@ -132,6 +132,8 @@ final class XeneonAgent: ObservableObject {
         touch = Self.touchSummary()
         if Self.placeholderPresent() && Self.touchControllerPresent() { recoverPlaceholder() }
         guard let x = Self.xeneon() else { status = "Xeneon Edge display not found."; return }
+        // The Xeneon is back with its real EDID: drop any stale recovery warning.
+        if !recovering && recoveryStatus.hasPrefix("Recovery didn't take") { recoveryStatus = "" }
 
         let r1 = withConfigConnection { conn in
             let bytes = Array(x.uuid.utf8)
