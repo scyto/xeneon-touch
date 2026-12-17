@@ -33,6 +33,7 @@ jobs:
   app:
     needs: on-main
     runs-on: [self-hosted, macOS]
+    env: { XT_LOCAL_SIGNING: "1" }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { fetch-depth: 0 }
@@ -53,7 +54,7 @@ jobs:
           </dict></plist>
           PLIST
           xcodebuild -exportArchive -archivePath build/XeneonTouch.xcarchive -exportPath build/export \
-            -exportOptionsPlist build/export.plist -allowProvisioningUpdates
+            -exportOptionsPlist build/export.plist
           ditto -c -k --keepParent "build/export/XeneonTouch.app" "build/XeneonTouch-$VERSION.zip"
       # - name: Notarize (enable with developer-id)
       #   env: { NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}, NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }} }
