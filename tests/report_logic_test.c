@@ -17,6 +17,10 @@ int main(void)
     report_clear_tips(r, sizeof r);
     CHECK(!report_any_tip(r, sizeof r));
     CHECK(r[1 + 9 * XT_CONTACT_SIZE] == 0x90);   // id kept
+    uint8_t five[XT_MULTITOUCH_REPORT_LEN] = {XT_REPORT_MULTITOUCH};
+    for (int k = 0; k < 5; k++) five[1 + k * XT_CONTACT_SIZE] = (uint8_t)(k << 4 | 1);
+    CHECK(report_tip_count(five, sizeof five) == 5);
+    CHECK(report_tip_count(five, 1 + 2 * XT_CONTACT_SIZE) == 2);
     printf("bridge report logic: %s\n", failures ? "FAILED" : "ok");
     return failures ? 1 : 0;
 }

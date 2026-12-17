@@ -67,6 +67,26 @@ int bridge_printf(const char *fmt, ...)
     return n;
 }
 
+// Firmware update without the BOOT button. Any program on the Mac can write to the serial port, so the BOOT command
+// only arms the update: it reboots into the UF2 bootloader once someone holds BOOT_FINGERS fingers on the Xeneon Edge
+// for BOOT_HOLD_MS within BOOT_ARM_MS. A program can't touch the screen, so a person must be there.
+#define BOOT_FINGERS 5
+#define BOOT_HOLD_MS 3000
+#define BOOT_ARM_MS 15000
+static volatile uint64_t boot_armed_until_us;   // 0 = not armed (core 0 sets, core 1 reads)
+static volatile bool boot_confirmed;            // core 1 sets, core 0 acts
+static absolute_time_t boot_hold_start;
+static bool boot_holding;
+
+static void check_boot_confirmation(const uint8_t *r, uint8_t len)
+{
+    uint64_t until = boot_armed_until_us;
+    if (!until || time_us_64() > until) { boot_holding = false; return; }
+    if (report_tip_count(r, len) < BOOT_FINGERS) { boot_holding = false; return; }
+    if (!boot_holding) { boot_holding = true; boot_hold_start = get_absolute_time(); return; }
+    if (absolute_time_diff_us(boot_hold_start, get_absolute_time()) >= BOOT_HOLD_MS * 1000) boot_confirmed = true;
+}
+
 //--------------------------------------------------------------------+
 // Host side (core 1)
 //--------------------------------------------------------------------+
@@ -229,6 +249,7 @@ void tuh_hid_report_received_cb(uint8_t daddr, uint8_t idx, const uint8_t *repor
         if (!queue_try_add(&report_q, &m)) count_dropped++;
         last_report = m;
         last_had_tip = report_any_tip(m.data, m.len);
+        check_boot_confirmation(m.data, m.len);
         last_report_at = get_absolute_time();
     } else if (idx == mouse_idx && daddr == mouse_addr) {
         // Mouse-mode report: the controller has dropped out of multi-touch (e.g. the monitor reset it).
@@ -244,6 +265,7 @@ void tuh_hid_report_received_cb(uint8_t daddr, uint8_t idx, const uint8_t *repor
 }
 
 static volatile uint32_t count_failed;
+
 
 void tuh_hid_report_failed_cb(uint8_t daddr, uint8_t idx, xfer_result_t result)
 {
@@ -279,20 +301,38 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_
     blog("mac set report type %u id 0x%02x len %u (ignored)\r\n", report_type, report_id, bufsize);
 }
 
-// Serial command "BOOT" reboots into the UF2 bootloader (no BOOT button needed). A whole word, so stray
-// bytes from something probing the serial port can't trigger it.
+// Serial commands, one per line: "BOOT" arms a firmware update (see check_boot_confirmation), "MODE" resends the
+// multi-touch switch. Whole lines only, so stray bytes from something probing the port don't match.
+static void run_command(const char *line)
+{
+    if (strcmp(line, "BOOT") == 0) {
+        boot_confirmed = false;
+        boot_armed_until_us = time_us_64() + BOOT_ARM_MS * 1000ull;
+        blog("update armed: hold %d fingers on the Xeneon Edge for %d s within %d s\r\n", BOOT_FINGERS,
+             BOOT_HOLD_MS / 1000, BOOT_ARM_MS / 1000);
+    } else if (strcmp(line, "MODE") == 0) {
+        reswitch_requested = true;   // handled on core 1
+    }
+}
+
 void tud_cdc_rx_cb(uint8_t itf)
 {
     (void)itf;
-    static const char boot[] = "BOOT", mode[] = "MODE";
-    static uint8_t mb, mm;
+    static char line[16];
+    static uint8_t used;
+    static bool overflow;
     char c[16];
     uint32_t n = tud_cdc_read(c, sizeof c);
     for (uint32_t i = 0; i < n; i++) {
-        mb = (c[i] == boot[mb]) ? mb + 1 : (c[i] == boot[0]);
-        mm = (c[i] == mode[mm]) ? mm + 1 : (c[i] == mode[0]);
-        if (mb == sizeof boot - 1) reset_usb_boot(0, 0);
-        if (mm == sizeof mode - 1) { mm = 0; reswitch_requested = true; }   // handled on core 1
+        if (c[i] == '\r' || c[i] == '\n') {
+            line[used] = 0;
+            if (used && !overflow) run_command(line);
+            used = 0; overflow = false;
+        } else if (used < sizeof line - 1) {
+            line[used++] = c[i];
+        } else {
+            overflow = true;
+        }
     }
 }
 
@@ -315,6 +355,16 @@ int main(void)
 
     while (true) {
         tud_task();
+
+        if (boot_confirmed) {
+            blog("update confirmed: rebooting into the UF2 bootloader\r\n");
+            sleep_ms(50);
+            reset_usb_boot(0, 0);
+        }
+        if (boot_armed_until_us && time_us_64() > boot_armed_until_us) {
+            boot_armed_until_us = 0;
+            blog("update not confirmed in time: disarmed\r\n");
+        }
 
         if (!have_pending) have_pending = queue_try_remove(&report_q, &pending);
         if (have_pending && tud_mounted() && tud_hid_ready()) {
