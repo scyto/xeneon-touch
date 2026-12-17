@@ -64,8 +64,8 @@ Note: unplugging the Pico bridge also power-cycles the Xeneon Edge. Its HDMI inp
 placeholder EDID; the app recovers it within about 30 seconds.
 
 > **Early builds:** until Apple approves this project's driver entitlements, releases are development-signed
-> and install only on Macs registered to the developer's team. To try it now, build it with your own Apple
-> Developer account (see Build). Watch Releases for a Developer ID build.
+> and install only on Macs registered to the developer's team. To try it now, build it on a paid Apple Developer
+> account you own (see Build). Watch Releases for a Developer ID build.
 
 ### Turning on touchscreen support by hand
 
