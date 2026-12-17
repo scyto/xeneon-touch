@@ -54,7 +54,7 @@ Fixes:
   `DisplayIsTV`) for vendor `0E58` product `ED00`. macOS then treats 2560 × 720 as native. An override with a
   replacement EDID (`IODisplayEDID`) is ignored on Apple silicon.
 
-Both EDIDs, serial numbers removed, are in [edid/](edid/).
+Both EDIDs are in [edid/](edid/).
 
 ## HDMI placeholder EDID
 
