@@ -135,7 +135,9 @@ final class XeneonAgent: ObservableObject {
             let cls = IORegistryEntryCreateCFProperty(s, "IOUserClass" as CFString, nil, 0)?.takeRetainedValue() as? String
             guard cls == "XeneonTouchMT" || cls == "XeneonTouch" else { continue }
             let hasUUID = IORegistryEntryCreateCFProperty(s, "displayUUID" as CFString, nil, 0) != nil
-            let vid = IORegistryEntryCreateCFProperty(s, "VendorID" as CFString, nil, 0)?.takeRetainedValue() as? Int
+            // VendorID lives on the HID interface above the service: search the parents.
+            let vid = IORegistryEntrySearchCFProperty(s, kIOServicePlane, "VendorID" as CFString, nil,
+                                                      IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)) as? Int
             if !hasUUID { waiting = true } else if vid == 0xCAFE { bridge = true } else if cls == "XeneonTouch" { direct = true }
         }
         if bridge { return "Multi-touch through the Pico bridge" }
