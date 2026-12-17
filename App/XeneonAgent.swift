@@ -127,14 +127,16 @@ final class XeneonAgent: ObservableObject {
     // Which touch services are registered with macOS (they carry displayUUID once registered).
     static func touchSummary() -> String {
         var it: io_iterator_t = 0
-        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOUserHIDEventService"), &it) == KERN_SUCCESS else { return "" }
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOHIDEventService"), &it) == KERN_SUCCESS else { return "" }
         defer { IOObjectRelease(it) }
         var bridge = false, direct = false, waiting = false
         while case let s = IOIteratorNext(it), s != 0 {
             defer { IOObjectRelease(s) }
             let cls = IORegistryEntryCreateCFProperty(s, "IOUserClass" as CFString, nil, 0)?.takeRetainedValue() as? String
             guard cls == "XeneonTouchMT" || cls == "XeneonTouch" else { continue }
-            let hasUUID = IORegistryEntryCreateCFProperty(s, "displayUUID" as CFString, nil, 0) != nil
+            // The HID event system keeps the driver's properties in HIDEventServiceProperties.
+            let props = IORegistryEntryCreateCFProperty(s, "HIDEventServiceProperties" as CFString, nil, 0)?.takeRetainedValue() as? [String: Any]
+            let hasUUID = props?["displayUUID"] != nil || IORegistryEntryCreateCFProperty(s, "displayUUID" as CFString, nil, 0) != nil
             // VendorID lives on the HID interface above the service: search the parents.
             let vid = IORegistryEntrySearchCFProperty(s, kIOServicePlane, "VendorID" as CFString, nil,
                                                       IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)) as? Int
