@@ -1,0 +1,18 @@
+#ifndef XeneonConfigUserClient_h
+#define XeneonConfigUserClient_h
+
+#include <DriverKit/IOUserClient.iig>
+
+// Selectors:
+//   0  set display UUID   structure input: UUID string (36 chars, no terminator needed)
+//   1  set touch scale    scalar input: x per-mille, y per-mille
+class XeneonConfigUserClient : public IOUserClient
+{
+public:
+    virtual kern_return_t Start(IOService *provider) override;
+    virtual kern_return_t ExternalMethod(uint64_t selector, IOUserClientMethodArguments *arguments,
+                                         const IOUserClientMethodDispatch *dispatch, OSObject *target,
+                                         void *reference) override LOCALONLY;
+};
+
+#endif

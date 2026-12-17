@@ -4,6 +4,7 @@
 #include <DriverKit/IOBufferMemoryDescriptor.h>
 #include <HIDDriverKit/HIDDriverKit.h>
 #include "XeneonTouchMT.h"
+#include "XeneonShared.h"
 
 #define LOG(fmt, ...) os_log(OS_LOG_DEFAULT, "XeneonTouchMT: " fmt, ##__VA_ARGS__)
 
@@ -22,8 +23,7 @@ struct XeneonTouchMT_IVars {
     uint32_t scaleX, scaleY;     // per-mille, see Info.plist
     Contact contacts[16];        // indexed by contact id (4 bits)
     uint32_t reports;
-    uint32_t nextIdent;
-    OSObject *lateUUID;          // experiment: displayUUID applied only after the first report          // last identifier handed out (1..kMaxIdentifier), see newIdentifier()
+    uint32_t nextIdent;          // last identifier handed out (1..kMaxIdentifier), see newIdentifier()
 };
 
 // WindowServer indexes touch paths by identifier and rejects identifiers >= 30 ("MAX_PATH_COUNT").
@@ -54,7 +54,7 @@ bool XeneonTouchMT::init()
 
 void XeneonTouchMT::free()
 {
-    if (ivars) { OSSafeReleaseNULL(ivars->interface); OSSafeReleaseNULL(ivars->lateUUID); }
+    if (ivars) OSSafeReleaseNULL(ivars->interface);
     IOSafeDeleteNULL(ivars, XeneonTouchMT_IVars, 1);
     super::free();
 }
@@ -83,6 +83,23 @@ static kern_return_t featureReport(IOHIDInterface *iface, bool set, uint8_t id, 
     return ret;
 }
 
+
+// Called (possibly later, from the config user client) once the display UUID is known.
+static void applyDisplayUUID(IOService *svc, OSString *uuid)
+{
+    OSDictionary *d = OSDictionary::withCapacity(1);
+    d->setObject("displayUUID", uuid);
+    svc->SetProperties(d);
+    d->release();
+    svc->RegisterService();
+    os_log(OS_LOG_DEFAULT, "%{public}s registered for display %{public}s", "XeneonTouchMT", uuid->getCStringNoCopy());
+}
+
+static void registerWhenDisplayKnown(IOService *svc, OSString *fallback)
+{
+    XeneonRegisterWhenKnown(svc, fallback, applyDisplayUUID);
+}
+
 kern_return_t IMPL(XeneonTouchMT, Start)
 {
     kern_return_t ret = Start(provider, SUPERDISPATCH);
@@ -93,12 +110,12 @@ kern_return_t IMPL(XeneonTouchMT, Start)
 
     OSDictionary *props = OSDictionary::withCapacity(8);
     OSDictionary *mine = nullptr;
+    OSString *personalityUUID = nullptr;
     bool skipSwitch = false;
     if (CopyProperties(&mine) == kIOReturnSuccess && mine) {
-        OSObject *uuid = mine->getObject("XeneonDisplayUUID");
-        bool late = mine->getObject("XeneonLateUUIDTest") == kOSBooleanTrue;
-        if (uuid && late) { ivars->lateUUID = uuid; uuid->retain(); LOG("late UUID test: not setting displayUUID at start"); }
-        else if (uuid) props->setObject("displayUUID", uuid);
+        // Optional fixed UUID in the personality (development builds); normally the app supplies it.
+        personalityUUID = OSDynamicCast(OSString, mine->getObject("XeneonDisplayUUID"));
+        if (personalityUUID) personalityUUID->retain();
         OSNumber *sx = OSDynamicCast(OSNumber, mine->getObject("XeneonScaleXPermille"));
         OSNumber *sy = OSDynamicCast(OSNumber, mine->getObject("XeneonScaleYPermille"));
         if (sx) ivars->scaleX = sx->unsigned32BitValue();
@@ -129,7 +146,8 @@ kern_return_t IMPL(XeneonTouchMT, Start)
         LOG("contact max get 0x%x (%02x %02x), input mode set 0x%x / 0x%x", g, cmax[0], cmax[1], s1, s2);
     }
 
-    RegisterService();
+    registerWhenDisplayKnown(this, personalityUUID);
+    OSSafeReleaseNULL(personalityUUID);
     LOG("started");
     return kIOReturnSuccess;
 }
@@ -137,6 +155,7 @@ kern_return_t IMPL(XeneonTouchMT, Start)
 kern_return_t IMPL(XeneonTouchMT, Stop)
 {
     LOG("stopping");
+    XeneonRemovePending(this);
     return Stop(provider, SUPERDISPATCH);
 }
 
@@ -145,18 +164,13 @@ void XeneonTouchMT::handleReport(uint64_t timestamp, uint8_t *report, uint32_t r
 {
     if (type != kIOHIDReportTypeInput || reportLength < 1 + kSlots * 5 + 3 || report[0] != kReportID) return;
 
-    if (ivars->lateUUID) {
-        OSDictionary *d = OSDictionary::withCapacity(1);
-        d->setObject("displayUUID", ivars->lateUUID);
-        kern_return_t r = SetProperties(d);
-        d->release();
-        OSSafeReleaseNULL(ivars->lateUUID);
-        LOG("late UUID test: displayUUID set now, 0x%x", r);
-    }
     uint32_t count = report[1 + kSlots * 5 + 2];
     if (count > kSlots) count = kSlots;
     if (ivars->reports++ < 3) LOG("multi-touch report, %u contacts", count);
 
+    uint32_t scaleX = ivars->scaleX, scaleY = ivars->scaleY, ax, ay;
+    XeneonGetScale(&ax, &ay);
+    if (ax && ay) { scaleX = ax; scaleY = ay; }
     IOHIDDigitizerTouchData touches[16] = {};
     uint32_t n = 0;
     bool seen[16] = {};
@@ -172,8 +186,8 @@ void XeneonTouchMT::handleReport(uint64_t timestamp, uint8_t *report, uint32_t r
         seen[id] = true;
         if (!down && !st.down) continue;          // repeated lift for a finger already up
         if (down && !st.down) st.ident = newIdentifier(ivars);   // new finger: new identifier
-        IOFixed x = down ? (IOFixed)(((uint64_t)rx << 16) * ivars->scaleX / 1000 / kMaxX) : st.x;
-        IOFixed y = down ? (IOFixed)(((uint64_t)ry << 16) * ivars->scaleY / 1000 / kMaxY) : st.y;
+        IOFixed x = down ? (IOFixed)(((uint64_t)rx << 16) * scaleX / 1000 / kMaxX) : st.x;
+        IOFixed y = down ? (IOFixed)(((uint64_t)ry << 16) * scaleY / 1000 / kMaxY) : st.y;
 
         IOHIDDigitizerTouchData &t = touches[n++];
         t.identifier = st.ident;

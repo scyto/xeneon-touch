@@ -3,6 +3,7 @@
 #include <DriverKit/OSCollections.h>
 #include <HIDDriverKit/HIDDriverKit.h>
 #include "XeneonTouch.h"
+#include "XeneonShared.h"
 
 #define LOG(fmt, ...) os_log(OS_LOG_DEFAULT, "XeneonTouch: " fmt, ##__VA_ARGS__)
 
@@ -47,6 +48,23 @@ static void setNumber(OSDictionary *d, const char *key, uint64_t v)
     if (n) { d->setObject(key, n); n->release(); }
 }
 
+
+// Called (possibly later, from the config user client) once the display UUID is known.
+static void applyDisplayUUID(IOService *svc, OSString *uuid)
+{
+    OSDictionary *d = OSDictionary::withCapacity(1);
+    d->setObject("displayUUID", uuid);
+    svc->SetProperties(d);
+    d->release();
+    svc->RegisterService();
+    os_log(OS_LOG_DEFAULT, "%{public}s registered for display %{public}s", "XeneonTouch", uuid->getCStringNoCopy());
+}
+
+static void registerWhenDisplayKnown(IOService *svc, OSString *fallback)
+{
+    XeneonRegisterWhenKnown(svc, fallback, applyDisplayUUID);
+}
+
 kern_return_t IMPL(XeneonTouch, Start)
 {
     kern_return_t ret = Start(provider, SUPERDISPATCH);
@@ -57,9 +75,10 @@ kern_return_t IMPL(XeneonTouch, Start)
     // registered: WindowServer reads it once, when the digitizer is added.
     OSDictionary *props = OSDictionary::withCapacity(8);
     OSDictionary *mine = nullptr;
+    OSString *personalityUUID = nullptr;
     if (CopyProperties(&mine) == kIOReturnSuccess && mine) {
-        OSObject *uuid = mine->getObject("XeneonDisplayUUID");
-        if (uuid) props->setObject("displayUUID", uuid);
+        personalityUUID = OSDynamicCast(OSString, mine->getObject("XeneonDisplayUUID"));
+        if (personalityUUID) personalityUUID->retain();
         // WindowServer maps the 0..1 touch range onto the display's default
         // mode (1920x1080 for the Xeneon, from its EDID) instead of the mode in
         // use (2560x720). These per-mille factors pre-scale the touch range so
@@ -100,7 +119,8 @@ kern_return_t IMPL(XeneonTouch, Start)
     if (ivars->fakeTwo)
         LOG("fake two-finger mode ON (%{public}s)", ivars->fakeMode == 1 ? "parallel: B = x+0.08, same y" : "mirror: B = 1-x, 1-y");
 
-    RegisterService();
+    registerWhenDisplayKnown(this, personalityUUID);
+    OSSafeReleaseNULL(personalityUUID);
     LOG("started");
     return kIOReturnSuccess;
 }
@@ -108,6 +128,7 @@ kern_return_t IMPL(XeneonTouch, Start)
 kern_return_t IMPL(XeneonTouch, Stop)
 {
     LOG("stopping");
+    XeneonRemovePending(this);
     return Stop(provider, SUPERDISPATCH);
 }
 
@@ -124,8 +145,11 @@ void XeneonTouch::handleReport(uint64_t timestamp, uint8_t *report, uint32_t rep
     // Normalised 0..1 (IOFixed) before the per-mille scale.
     uint64_t nx = ((uint64_t)rx << 16) / kMaxX;
     uint64_t ny = ((uint64_t)ry << 16) / kMaxY;
-    IOFixed x = (IOFixed)(nx * ivars->scaleX / 1000);
-    IOFixed y = (IOFixed)(ny * ivars->scaleY / 1000);
+    uint32_t scaleX = ivars->scaleX, scaleY = ivars->scaleY, ax, ay;
+    XeneonGetScale(&ax, &ay);
+    if (ax && ay) { scaleX = ax; scaleY = ay; }
+    IOFixed x = (IOFixed)(nx * scaleX / 1000);
+    IOFixed y = (IOFixed)(ny * scaleY / 1000);
 
     // Gesture test: contact B, derived in normalised space, then scaled.
     uint64_t nx2, ny2;
@@ -137,8 +161,8 @@ void XeneonTouch::handleReport(uint64_t timestamp, uint8_t *report, uint32_t rep
         nx2 = 65536 - nx;                 // mirrored through the centre
         ny2 = 65536 - ny;
     }
-    IOFixed x2 = (IOFixed)(nx2 * ivars->scaleX / 1000);
-    IOFixed y2 = (IOFixed)(ny2 * ivars->scaleY / 1000);
+    IOFixed x2 = (IOFixed)(nx2 * scaleX / 1000);
+    IOFixed y2 = (IOFixed)(ny2 * scaleY / 1000);
 
     // On lift the controller may report 0,0; keep the last position.
     if (!down) { x = ivars->lastX; y = ivars->lastY; x2 = ivars->lastX2; y2 = ivars->lastY2; }

@@ -17,9 +17,37 @@
 	<key>CFBundleShortVersionString</key>
 	<string>0.1</string>
 	<key>CFBundleVersion</key>
-	<string>14</string>
+	<string>15</string>
 	<key>IOKitPersonalities</key>
 	<dict>
+		<key>XeneonConfig</key>
+		<dict>
+			<key>CFBundleIdentifier</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleIdentifierKernel</key>
+			<string>com.apple.kpi.iokit</string>
+			<key>IOClass</key>
+			<string>IOUserService</string>
+			<key>IOMatchCategory</key>
+			<string>com.alexbal.XeneonTouch.Config</string>
+			<key>IOProviderClass</key>
+			<string>IOUserResources</string>
+			<key>IOResourceMatch</key>
+			<string>IOKit</string>
+			<key>IOUserClass</key>
+			<string>XeneonConfig</string>
+			<key>IOUserServerName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>IOUserServerOneProcess</key>
+			<true/>
+			<key>UserClientProperties</key>
+			<dict>
+				<key>IOClass</key>
+				<string>IOUserUserClient</string>
+				<key>IOUserClass</key>
+				<string>XeneonConfigUserClient</string>
+			</dict>
+		</dict>
 		<key>XeneonTouch</key>
 		<dict>
 			<key>CFBundleIdentifier</key>
@@ -36,6 +64,8 @@
 			<string>XeneonTouch</string>
 			<key>IOUserServerName</key>
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>IOUserServerOneProcess</key>
+			<true/>
 			<key>PrimaryUsage</key>
 			<integer>2</integer>
 			<key>PrimaryUsagePage</key>
@@ -44,8 +74,6 @@
 			<integer>2137</integer>
 			<key>VendorID</key>
 			<integer>10176</integer>
-			<key>XeneonDisplayUUID</key>
-			<string>99D50A0F-073B-4CA9-9876-C4090C5208EA</string>
 			<key>XeneonFakeTwoFinger</key>
 			<false/>
 			<key>XeneonFakeTwoFingerMode</key>
@@ -71,6 +99,8 @@
 			<string>XeneonTouchMT</string>
 			<key>IOUserServerName</key>
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>IOUserServerOneProcess</key>
+			<true/>
 			<key>PrimaryUsage</key>
 			<integer>4</integer>
 			<key>PrimaryUsagePage</key>
@@ -79,8 +109,6 @@
 			<integer>20056</integer>
 			<key>VendorID</key>
 			<integer>51966</integer>
-			<key>XeneonDisplayUUID</key>
-			<string>99D50A0F-073B-4CA9-9876-C4090C5208EA</string>
 			<key>XeneonScaleXPermille</key>
 			<integer>1000</integer>
 			<key>XeneonScaleYPermille</key>
@@ -104,6 +132,8 @@
 			<string>XeneonTouchMT</string>
 			<key>IOUserServerName</key>
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>IOUserServerOneProcess</key>
+			<true/>
 			<key>PrimaryUsage</key>
 			<integer>4</integer>
 			<key>PrimaryUsagePage</key>
@@ -112,8 +142,6 @@
 			<integer>2137</integer>
 			<key>VendorID</key>
 			<integer>10176</integer>
-			<key>XeneonDisplayUUID</key>
-			<string>99D50A0F-073B-4CA9-9876-C4090C5208EA</string>
 			<key>XeneonScaleXPermille</key>
 			<integer>1000</integer>
 			<key>XeneonScaleYPermille</key>

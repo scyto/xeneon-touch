@@ -76,11 +76,18 @@ enum DisplayFix {
 @main
 struct XeneonTouchApp: App {
     @StateObject private var installer = Installer()
+    @StateObject private var agent = XeneonAgent()
     @State private var displayStatus = DisplayFix.installed ? "Display fix is installed." : "Display fix is not installed."
     var body: some Scene {
         WindowGroup("Xeneon Touch") {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Xeneon Edge touch driver").font(.headline)
+                Text("Xeneon Edge").font(.headline)
+                Text(agent.status).font(.callout).textSelection(.enabled)
+                if !agent.recoveryStatus.isEmpty { Text(agent.recoveryStatus).font(.callout).foregroundStyle(.orange) }
+                Toggle("Start at login (keeps touch configured)", isOn: Binding(get: { agent.startAtLogin },
+                                                                             set: { agent.setStartAtLogin($0) }))
+                Divider()
+                Text("Touch driver").font(.headline).padding(.top, 4)
                 HStack {
                     Button("Install driver") { installer.activate() }
                     Button("Remove driver") { installer.deactivate() }
@@ -94,7 +101,8 @@ struct XeneonTouchApp: App {
                 Text(installer.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             }
             .padding(20)
-            .frame(minWidth: 420)
+            .frame(minWidth: 460)
+            .onAppear { agent.start() }
         }
     }
 }

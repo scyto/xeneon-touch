@@ -1,0 +1,14 @@
+#ifndef XeneonConfig_h
+#define XeneonConfig_h
+
+#include <DriverKit/IOService.iig>
+
+// Always-present service (matches IOUserResources) that the app opens to configure the driver.
+class XeneonConfig : public IOService
+{
+public:
+    virtual kern_return_t Start(IOService *provider) override;
+    virtual kern_return_t NewUserClient(uint32_t type, IOUserClient **userClient) override;
+};
+
+#endif
