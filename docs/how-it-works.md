@@ -87,10 +87,20 @@ Report `0x0D`, 54 bytes:
 Reports arrive every 8 ms while touched, including when fingers are still. A new finger takes the first slot
 and shifts the others, so track contacts by ID, not slot.
 
+## Versions
+
+`scripts/version.sh` labels builds: the tag (`v0.2.0`) on a tagged commit, `dev-<sha>` otherwise. The build
+number is the commit count, so driver updates always count up. The label is stamped into the driver's
+personalities (`XeneonVersion`), the app, and the bridge (boot log, status line, USB serial number). The app
+finds the running driver's build by matching the live service's code hash (`IOUserServerCDHash`) against the
+installed copies in `/Library/SystemExtensions`.
+
 ## Driver structure
 
 - `XeneonTouchMT`: digitizer interface (bridge, or the direct cable if the controller ever unlocks).
 - `XeneonTouch`: mouse interface on the direct cable. Converts report 7 to single touch.
-- `XeneonConfig` + `XeneonConfigUserClient`: always-present service the app opens to send the display UUID
-  (selector 0) and touch scale (selector 1).
+- `XeneonConfig` + `XeneonConfigUserClient`: a child service each touch service creates. The app opens it to
+  send the display UUID (selector 0) and touch scale (selector 1). It lives and dies with the device. An earlier
+  design matched it on `IOUserResources`; that instance never terminated, so a replaced driver stayed loaded
+  ("terminating for upgrade") and blocked further installs until a restart.
 - All personalities set `IOUserServerOneProcess`, so they share state (`XeneonShared.cpp`).

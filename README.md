@@ -18,10 +18,10 @@ Not affiliated with Corsair.
 
 ## Setups
 
-| Setup | Cables | Touch |
+| Touch scenario | Setup | Cables |
 | --- | --- | --- |
-| Single cable | USB-C for video and touch | One finger: tap, drag, hold |
-| Multi-touch | HDMI for video, USB-C touch through the bridge | 10 fingers and gestures |
+| One finger: tap, drag, hold | Single cable | USB-C for video and touch |
+| 10 fingers and gestures | Dual cables | HDMI for video, USB-C for touch through the Pico bridge |
 
 Why the bridge: the touch controller only sends multi-touch data if the host connects to it in a specific way.
 macOS doesn't, and no driver can change that. The bridge connects the right way and passes the data on.
@@ -31,7 +31,7 @@ See [docs/how-it-works.md](docs/how-it-works.md).
 
 - macOS 27 on Apple silicon.
 - macOS's external touchscreen support turned on (a hidden setting; the app turns it on, Install step 3).
-- For multi-touch: a [Waveshare RP2350-USB-A](https://www.waveshare.com/wiki/RP2350-USB-A), a USB-C to USB-A
+- For 10-finger touch (dual cables): a [Waveshare RP2350-USB-A](https://www.waveshare.com/wiki/RP2350-USB-A), a USB-C to USB-A
   adapter, and an HDMI cable.
 
 ## Install
@@ -40,12 +40,21 @@ See [docs/how-it-works.md](docs/how-it-works.md).
    Applications.
 2. Open Xeneon Touch. Click the hand icon in the menu bar, then **Settings**.
 3. Under macOS, click **Turn On** for external touchscreen support, then restart the Mac.
-4. Click **Install or Update** under Touch driver. Approve it in System Settings › General › Login Items &
-   Extensions › Driver Extensions.
+4. Under Touch driver, click **Install**. Approve it in System Settings › General › Login Items & Extensions ›
+   Driver Extensions.
 5. Unplug the Xeneon Edge's USB-C cable (or the Pico bridge) from the Mac and plug it back in.
 6. Turn on **Start at login**. The app must run for touch to work.
-7. Single-cable setup only: click **Install** under Display, then replug the Xeneon Edge and choose 2560 × 720 in
-   System Settings › Displays.
+7. Single-cable setup only: click **Install** under Display, then unplug the Xeneon Edge's USB-C cable, plug it
+   back in, and choose 2560 × 720 in System Settings › Displays.
+
+### Updating
+
+When a newer driver is in the app, Settings › Touch driver shows **Update**. Click it, then unplug the Xeneon
+Edge's USB-C cable (or the Pico bridge) and plug it back in. The Driver line always shows the one next step:
+Install, approve, restart, Update, replug, or "up to date".
+
+Note: unplugging the Pico bridge also power-cycles the Xeneon Edge. Its HDMI input may then come back with a
+placeholder EDID; the app recovers it within about 30 seconds.
 
 > **Early builds:** until Apple approves this project's driver entitlements, releases are development-signed
 > and install only on Macs registered to the developer's team. To try it now, build it with your own Apple
@@ -80,6 +89,7 @@ Details, updates and the serial log: [bridge/README.md](bridge/README.md).
 | Touch covers only part of the screen | Over USB-C, install the Display fix. The app also corrects scaling automatically. |
 | Xeneon Edge shows as "Non-PnP", 1024 × 768, after a power cut | Known Xeneon Edge firmware bug. The app recovers it in about 30 s. Replugging HDMI also works. |
 | Multi-touch stops, single touch still works | Replug the bridge. Read its log (bridge/README.md) and open an issue. |
+| Driver line says "Restart the Mac to finish the update" | An older driver version is still loaded. Restart once; later updates need only a replug. |
 
 ## Build
 
