@@ -1,6 +1,6 @@
 name: Dev build
 
-# Every push to dev publishes a rolling pre-release tagged "dev", labelled with the commit (dev-<sha>).
+# Every push to dev publishes a rolling pre-release tagged "dev-build" (not "dev", which would clash with the branch), labelled with the commit (dev-<sha>).
 # Same pipeline as Release: firmware on GitHub Linux, app and driver signed on the self-hosted Mac.
 
 on:
@@ -45,6 +45,6 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           SHA=${GITHUB_SHA::7}
-          gh release delete dev --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
-          gh release create dev dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+          gh release delete dev-build --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create dev-build dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "Dev build dev-$SHA" --notes "Latest dev branch build (dev-$SHA). Development-signed; for testing."
