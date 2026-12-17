@@ -1,0 +1,96 @@
+# How it works
+
+Findings behind the design, for anyone extending this or porting it.
+
+## The hardware
+
+The Edge is two devices on one USB-C port, behind an internal USB hub (`1a40:0801`):
+
+| Device | USB ID | Role |
+| --- | --- | --- |
+| Touch controller | `27c0:0859` "wch.cn TouchScreen" | HID: digitizer (interface 0), vendor channel (1), mouse (2) |
+| Corsair control | `1b1c:1d0d` | iCUE features (brightness, accelerometer, widgets) |
+
+The scaler (picture) is separate. Video arrives over USB-C (DisplayPort alt mode) or HDMI.
+
+## Direct touch on macOS 27
+
+macOS 27 supports external touchscreens behind a feature flag (`SupportExternalTouchscreen` in the
+`backboardd` feature-flag domain). With it on, WindowServer accepts a HID digitizer as a direct-touch display
+only if the HID event service carries a `displayUUID` property naming the screen. Without it, WindowServer
+logs `digitizer service has no usable displayUUID property` and ignores the device.
+
+WindowServer reads `displayUUID` once, when the service registers. Setting it later has no effect. So the
+driver waits for the app to send the Edge's CoreGraphics display UUID, then registers.
+
+Other rules found the hard way:
+
+- Touch identifiers must be below 30. WindowServer drops higher ones (`N >= MAX_PATH_COUNT`).
+- A finger that lifts and touches again at once needs a new identifier, or macOS merges the two touches.
+- WindowServer maps the touch range 0–1 onto the display's **native** mode, not the mode in use.
+- Display rotation is handled by macOS.
+
+## The resolution problem
+
+Over USB-C the Edge's EDID describes a 16:9 TV: 34 × 20 cm, CTA TV modes (480p to 1080p), underscan. macOS
+picks 1920 × 1080 as native. Touch then maps to a 1920 × 1080 area and the right quarter of the screen loses
+touch. Over HDMI the EDID is correct (36 × 11 cm, 2560 × 720 native).
+
+Fixes:
+
+- The app scales touch by panel size ÷ native size, so touch is right either way.
+- The Display fix writes a macOS display override (`DisplayPixelDimensions`, `default-resolution`,
+  `DisplayIsTV`) for vendor `0E58` product `ED00`. macOS then treats 2560 × 720 as native. An override with a
+  replacement EDID (`IODisplayEDID`) is ignored on Apple silicon.
+
+Both EDIDs, serial numbers removed, are in [edid/](edid/).
+
+## HDMI placeholder EDID
+
+After the Edge loses power, its HDMI input comes up with a placeholder EDID (vendor `4F2E` "SYN", product
+`3000`, shown as "Non-PnP", max 1024 × 768) until HDMI is replugged.
+
+Recovery without replugging, over DDC/CI: set input (VCP `0x60`) to DisplayPort (`0x0F`), wait 5 s, set it
+back to HDMI (`0x11`), then wait. The Edge acts about 10 s later, re-initialises HDMI, and macOS reads the real
+EDID. Reconnecting the display in software during that window breaks it. Acting within ~10 s of power-up
+doesn't work either. The app waits 10 s, then tries up to three times.
+
+## The multi-touch lock
+
+The touch controller boots in mouse mode (report `0x07`, one finger). Windows switches it to multi-touch by
+setting feature report `0x21` (Input Mode) to `21 02 00`. Sending exactly that from macOS, at any time, any
+number of times, does nothing.
+
+The controller decides during enumeration: if the host reads the string descriptors length-first (2 bytes, then
+the full length) before `SET_CONFIGURATION`, it withholds multi-touch reports. macOS reads them that way, in
+the kernel, before any driver runs. Linux reads each string once with a 255-byte buffer and gets multi-touch.
+Reference: [TinyUSB issue 4346](https://github.com/hathach/tinyusb/issues/4346).
+
+Ruled out on macOS: replaying Windows' requests byte for byte, matching its timing (40 ms after configuration),
+re-reading strings at 255 bytes afterwards, a bus reset without re-enumeration, and a 28 s burst of mode
+switches.
+
+The bridge enumerates the controller without reading strings, sends the mode switch, and presents the same
+digitizer descriptor to the Mac.
+
+## Multi-touch report
+
+Report `0x0D`, 54 bytes:
+
+| Bytes | Field |
+| --- | --- |
+| 0 | Report ID `0x0D` |
+| 1–50 | 10 contacts × 5 bytes: tip (bit 0), contact ID (bits 4–7), X (16 bit, 0–16383), Y (16 bit, 0–9599) |
+| 51–52 | Scan time (constant on this firmware) |
+| 53 | Contact count |
+
+Reports arrive every 8 ms while touched, including when fingers are still. A new finger takes the first slot
+and shifts the others, so track contacts by ID, not slot.
+
+## Driver structure
+
+- `XeneonTouchMT`: digitizer interface (bridge, or the direct cable if the controller ever unlocks).
+- `XeneonTouch`: mouse interface on the direct cable. Converts report 7 to single touch.
+- `XeneonConfig` + `XeneonConfigUserClient`: always-present service the app opens to send the display UUID
+  (selector 0) and touch scale (selector 1).
+- All personalities set `IOUserServerOneProcess`, so they share state (`XeneonShared.cpp`).

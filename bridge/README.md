@@ -1,45 +1,70 @@
-# Xeneon Touch Bridge (RP2350)
+# Xeneon Touch Bridge
 
-Firmware for a Waveshare RP2350-USB-A that sits between the Xeneon Edge's touch cable and the Mac.
-It enumerates the touch controller (27C0:0859) without reading string descriptors, which makes the
-controller send 10-finger reports (0x0D) (see https://github.com/hathach/tinyusb/issues/4346). It then
-presents the same digitizer to the Mac as `CAFE:4E58` "Xeneon Touch Bridge" and forwards each report.
-The XeneonTouch driver (v8+) matches the bridge and turns the reports into native macOS touches.
+Firmware for a [Waveshare RP2350-USB-A](https://www.waveshare.com/wiki/RP2350-USB-A). The board sits on the
+Edge's touch cable and unlocks multi-touch.
+
+It connects to the Edge's touch controller without reading its string descriptors, sends the multi-touch
+switch, and presents the same touch digitizer to the Mac as "Xeneon Touch Bridge". Why this is needed:
+[../docs/how-it-works.md](../docs/how-it-works.md#the-multi-touch-lock).
 
 ## Wiring
 
-- Xeneon touch USB-C -> (USB-C to USB-A adapter or cable) -> bridge USB-A port.
-- Bridge USB-C -> Mac.
-- Plug the Xeneon into the bridge **before** plugging the bridge into the Mac. Waveshare's FAQ says
-  PIO-USB host hot-plug on this board needs resistor R13 removed; if you replug the Xeneon, replug the
-  bridge too.
+- Edge USB-C touch port → USB-C to USB-A adapter → board's **USB-A** port.
+- Board's **USB-C** → Mac.
+- Video over HDMI. The Edge's USB-C port carries touch only in this setup.
 
-## Flashing
+## Flash
 
-1. Hold the BOOT button on the bridge and plug it into the Mac. A drive named `RP2350` appears.
-2. Copy `xeneon_bridge.uf2` onto it. The board reboots into the bridge firmware.
+1. Hold **BOOT** and plug the board's USB-C into the Mac. A drive named `RP2350` appears.
+2. Copy `xeneon_bridge.uf2` onto it. The board restarts with the firmware.
+
+To update later without the button, send `BOOT` over the board's serial port, then copy the new file:
+
+```
+printf BOOT > /dev/cu.usbmodem*
+```
 
 ## Log
 
-The bridge also appears as a serial port (`/dev/cu.usbmodem*`). It logs mount events, the feature
-replies (`get feature 0x0a: ... 0a 0f`), the first 0x0D reports, and a status line every 5 s
-(`0x0D` count rising when you touch = multi-touch unlocked).
+The board also shows up as a serial port. Every 5 s it prints a status line:
 
 ```
-screen /dev/cu.usbmodem* 115200
+cat /dev/cu.usbmodem*
+status: digitizer up, ... 0x0D 1872, other 0, fwd 1872, drop 0, failed 0, ghost-lifts 0, mouse 0, re-switch 0
 ```
 
-## Building
+| Field | Meaning |
+| --- | --- |
+| `digitizer up` | Touch controller found and switched to multi-touch |
+| `0x0D` / `fwd` | Multi-touch reports received / sent to the Mac |
+| `failed` | USB transfer errors, retried automatically |
+| `ghost-lifts` | Times the board lifted fingers after the controller went silent mid-touch |
+| `mouse` / `re-switch` | Controller fell back to mouse mode / times the board switched it back |
 
-Needs the Arm GNU toolchain, pico-sdk, Pico-PIO-USB and TinyUSB with `patches/tinyusb-skip-enum-strings.patch`
-applied (base commit in `patches/TINYUSB_BASE`).
+Send `MODE` to resend the multi-touch switch by hand.
+
+## Behaviour
+
+- Supports the Edge's internal USB hub. Plugging the Edge into a running board works.
+- Polls only the touch controller's digitizer and mouse interfaces.
+- Retries after a failed USB transfer instead of stopping.
+- If reports stop for 150 ms with fingers down, sends a lift so macOS keeps no stuck touches.
+- If the controller falls back to mouse mode, sends the multi-touch switch again.
+
+## Build
 
 ```
-export PICO_SDK_PATH=~/tools/pico-sdk PICO_PIO_USB_PATH=~/tools/Pico-PIO-USB \
-       PICO_TOOLCHAIN_PATH=~/tools/arm-gnu-toolchain-16.2.rel1-darwin-arm64-arm-none-eabi
-cmake -B build -G Ninja -DPICO_TINYUSB_PATH=$HOME/tools/tinyusb
-ninja -C build
+./build.sh
 ```
 
-The USB-A port's D+ is GPIO12 (D- GPIO13), from Waveshare's demo (`PIO_USB_DP_PIN_DEFAULT 12`).
-Override with `-DBRIDGE_HOST_DP_PIN=n` in `CMAKE_C_FLAGS` for another board.
+Fetches pinned copies of the Pico SDK, Pico-PIO-USB and TinyUSB into `.deps`, applies
+`patches/tinyusb-skip-enum-strings.patch` (adds `CFG_TUH_ENUM_SKIP_STRINGS`), and builds
+`build-ci/xeneon_bridge.uf2`. Needs cmake, ninja and an `arm-none-eabi` GCC with newlib.
+
+The USB-A port uses GPIO12 (D+) and GPIO13 (D−). For another board, pass `-DBRIDGE_HOST_DP_PIN=<n>` (and
+`-DBRIDGE_HOST_DMDP=1` if D− is the lower pin) to cmake.
+
+## USB ID
+
+The firmware uses `CAFE:4E58`, TinyUSB's test vendor ID. It will move to a [pid.codes](https://pid.codes)
+ID before public release.

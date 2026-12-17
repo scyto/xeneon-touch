@@ -7,7 +7,7 @@
 
 #define LOG(fmt, ...) os_log(OS_LOG_DEFAULT, "XeneonTouch: " fmt, ##__VA_ARGS__)
 
-// The controller only sends its mouse-mode report (ID 7):
+// Over the direct cable the controller stays in mouse mode (see docs/how-it-works.md) and sends report 7:
 //   [0]=7 [1]=buttons(bit0 = finger down) [2..3]=X 0..16383 [4..5]=Y 0..9599 [6]=wheel
 static constexpr uint8_t  kReportID = 7;
 static constexpr uint32_t kMaxX = 16383;
@@ -79,10 +79,9 @@ kern_return_t IMPL(XeneonTouch, Start)
     if (CopyProperties(&mine) == kIOReturnSuccess && mine) {
         personalityUUID = OSDynamicCast(OSString, mine->getObject("XeneonDisplayUUID"));
         if (personalityUUID) personalityUUID->retain();
-        // WindowServer maps the 0..1 touch range onto the display's default
-        // mode (1920x1080 for the Xeneon, from its EDID) instead of the mode in
-        // use (2560x720). These per-mille factors pre-scale the touch range so
-        // it covers the real screen. Measured 2026-12-16 with tools/calibrate.
+        // WindowServer maps the 0..1 touch range onto the display's native mode, not the mode in use.
+        // Over USB-C without the display fix that is 1920x1080, so touch must be pre-scaled. The app
+        // sends the right factors (XeneonSetScale); these personality values are only the fallback.
         OSNumber *sx = OSDynamicCast(OSNumber, mine->getObject("XeneonScaleXPermille"));
         OSNumber *sy = OSDynamicCast(OSNumber, mine->getObject("XeneonScaleYPermille"));
         ivars->scaleX = sx ? sx->unsigned32BitValue() : 1000;
@@ -96,7 +95,7 @@ kern_return_t IMPL(XeneonTouch, Start)
     }
     props->setObject(kIOHIDEventDriverHandlesReport, kOSBooleanTrue);
     props->setObject("DisplayIntegrated", kOSBooleanTrue);
-    // Real active area of the panel (the controller reports 217 x 91 mm).
+    // Active area of the panel, measured (the controller's descriptor claims 217 x 91 mm).
     OSDictionary *surface = OSDictionary::withCapacity(2);
     setNumber(surface, "Width", (uint64_t)350 << 16);   // measured by Alex: 350 x 100 mm
     setNumber(surface, "Height", (uint64_t)100 << 16);
