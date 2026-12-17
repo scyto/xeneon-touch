@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "hardware/clocks.h"
+#include "pico/bootrom.h"
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
 #include "pico/util/queue.h"
@@ -34,6 +35,18 @@ typedef struct {
 } log_msg_t;
 
 static queue_t report_q, log_q;
+
+// TinyUSB debug output goes to the CDC log (host side only; device logging is suppressed).
+int bridge_printf(const char *fmt, ...)
+{
+    log_msg_t m;
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(m.text, sizeof m.text, fmt, ap);
+    va_end(ap);
+    queue_try_add(&log_q, &m);
+    return n;
+}
 
 static void blog(const char *fmt, ...)
 {
@@ -63,8 +76,12 @@ static void core1_main(void)
     sleep_ms(10);
     pio_usb_configuration_t cfg = PIO_USB_DEFAULT_CONFIG;
     cfg.pin_dp = BRIDGE_HOST_DP_PIN;
+#if defined(BRIDGE_HOST_DMDP) && BRIDGE_HOST_DMDP
+    cfg.pinout = PIO_USB_PINOUT_DMDP; // D- = D+ - 1
+#endif
     tuh_configure(BOARD_TUH_RHPORT, TUH_CFGID_RPI_PIO_USB_CONFIGURATION, &cfg);
     tuh_init(BOARD_TUH_RHPORT);
+    blog("host stack up on PIO-USB, D+ GPIO%d\r\n", BRIDGE_HOST_DP_PIN);
 
     while (true) {
         tuh_task();
@@ -73,6 +90,11 @@ static void core1_main(void)
             tuh_hid_set_report(dig_addr, dig_idx, INPUT_MODE_ID, HID_REPORT_TYPE_FEATURE, mode_buf, sizeof mode_buf);
         }
     }
+}
+
+void tuh_enum_descriptor_device_cb(uint8_t daddr, const tusb_desc_device_t *d)
+{
+    blog("enum: device descriptor from addr %u: %04x:%04x\r\n", daddr, d->idVendor, d->idProduct);
 }
 
 void tuh_mount_cb(uint8_t daddr)
@@ -179,13 +201,23 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_
     blog("mac set report type %u id 0x%02x len %u (ignored)\r\n", report_type, report_id, bufsize);
 }
 
+// Serial commands: 'b' reboots into the UF2 bootloader (no BOOT button needed).
+void tud_cdc_rx_cb(uint8_t itf)
+{
+    (void)itf;
+    char c[16];
+    uint32_t n = tud_cdc_read(c, sizeof c);
+    for (uint32_t i = 0; i < n; i++)
+        if (c[i] == 'b') reset_usb_boot(0, 0);
+}
+
 int main(void)
 {
     // PIO-USB needs a system clock that is a multiple of 12 MHz.
     set_sys_clock_khz(120000, true);
 
     queue_init(&report_q, sizeof(report_msg_t), 32);
-    queue_init(&log_q, sizeof(log_msg_t), 32);
+    queue_init(&log_q, sizeof(log_msg_t), 160);
 
     multicore_reset_core1();
     multicore_launch_core1(core1_main);
@@ -214,8 +246,9 @@ int main(void)
 
         if (time_reached(next_status)) {
             next_status = make_timeout_time_ms(5000);
-            blog("status: digitizer %s, 0x0D %lu, other %lu, forwarded %lu, dropped %lu\r\n",
-                 dig_idx != 0xff ? "up" : "down", (unsigned long)count_0d, (unsigned long)count_other,
+            blog("status: digitizer %s, lines GP%d/%d=%d%d GP2/3=%d%d, 0x0D %lu, other %lu, fwd %lu, drop %lu\r\n",
+                 dig_idx != 0xff ? "up" : "down", BRIDGE_HOST_DP_PIN, BRIDGE_HOST_DP_PIN + 1,
+                 gpio_get(BRIDGE_HOST_DP_PIN), gpio_get(BRIDGE_HOST_DP_PIN + 1), gpio_get(2), gpio_get(3), (unsigned long)count_0d, (unsigned long)count_other,
                  (unsigned long)count_forwarded, (unsigned long)count_dropped);
         }
         tud_cdc_write_flush();

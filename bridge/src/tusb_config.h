@@ -2,7 +2,11 @@
 #define TUSB_CONFIG_H_
 
 #define CFG_TUSB_OS               OPT_OS_PICO
+#undef CFG_TUSB_DEBUG
 #define CFG_TUSB_DEBUG            0
+#define CFG_TUD_LOG_LEVEL         3
+#define CFG_TUSB_DEBUG_PRINTF     bridge_printf
+int bridge_printf(const char *fmt, ...);
 
 // Device stack on the native USB-C port (to the Mac)
 #define CFG_TUD_ENABLED           1
@@ -19,9 +23,9 @@
 #define CFG_TUH_ENABLED           1
 #define CFG_TUH_RPI_PIO_USB       1
 #define BOARD_TUH_RHPORT          1
-#define CFG_TUH_HUB               0
-#define CFG_TUH_DEVICE_MAX        1
-#define CFG_TUH_HID               4
+#define CFG_TUH_HUB               1
+#define CFG_TUH_DEVICE_MAX        6
+#define CFG_TUH_HID               8
 #define CFG_TUH_HID_EPIN_BUFSIZE  64
 #define CFG_TUH_HID_EPOUT_BUFSIZE 64
 // Must hold the 704-byte report descriptor

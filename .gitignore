@@ -5,3 +5,5 @@ tools/calibrate
 tools/hidwatch
 tools/usbctl
 bridge/build/
+bridge/build2/
+bridge/build3/
