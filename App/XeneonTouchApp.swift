@@ -15,16 +15,6 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
     // Release label stamped at build time: v1.2.3 on main, dev-<sha> on dev.
     static let appLabel = bundledDext?.object(forInfoDictionaryKey: "XeneonVersion") as? String ?? "dev-local"
 
-    // What to unplug and plug back in so the new driver loads: the Pico bridge if one is attached,
-    // otherwise the Xeneon Edge's own USB-C cable.
-    static func replugHint(prefix: String) -> String {
-        let m = IOServiceMatching("IOUSBHostDevice") as NSMutableDictionary
-        m["idVendor"] = 0xCAFE; m["idProduct"] = 0x4E58
-        let s = IOServiceGetMatchingService(kIOMainPortDefault, m)
-        if s != 0 { IOObjectRelease(s); return "\(prefix) Unplug the Pico bridge from the Mac and plug it back in." }
-        return "\(prefix) Unplug the Xeneon Edge's USB-C cable and plug it back in."
-    }
-
     func refreshInstalled() {
         let r = OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: driverID, queue: .main)
         r.delegate = self
@@ -32,38 +22,29 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
     }
 
     // One state, one next step. Ordered so only the first thing the user must do is shown.
-    enum Step { case none, install, approve, restart, update, replug }
-    @Published var step: Step = .none
+    @Published var step: InstallStep = .none
     @Published var buildInstalled: String?
 
+    static let restartMessage = "An older version is still loaded. Restart the Mac to finish the update."
+
     func request(_ r: OSSystemExtensionRequest, foundProperties properties: [OSSystemExtensionProperties]) {
-        let active = properties.filter { $0.isEnabled && !$0.isUninstalling }
-        let p = active.max(by: { (Int($0.bundleVersion) ?? 0) < (Int($1.bundleVersion) ?? 0) })
-        buildInstalled = p?.bundleVersion
-        // Show release labels (v1.2.3 / dev-<sha>), not build numbers. Build numbers still decide "newer".
-        let installedLabel = p.flatMap { Bundle(url: $0.url)?.object(forInfoDictionaryKey: "XeneonVersion") as? String }
-            ?? p.map { "build \($0.bundleVersion)" } ?? ""
-        let runningLabel = Versions.runningDriver()
-        if p == nil {
-            step = .install
-            installed = "Not installed."
-        } else if p!.isAwaitingUserApproval {
-            step = .approve
-            installed = "Waiting for your approval in System Settings › General › Login Items & Extensions › Driver Extensions."
-        } else if properties.contains(where: { $0.isUninstalling }) || properties.count > 1 {
-            // An old version that is being replaced ("terminating for upgrade") still counts as an entry.
-            step = .restart
-            installed = "An older version is still loaded. Restart the Mac to finish the update."
-        } else if p!.bundleVersion != Self.bundledVersion {
-            step = .update
-            installed = "\(installedLabel) installed. Update to \(Self.appLabel) is ready."
-        } else if runningLabel != installedLabel && XeneonAgent.touchControllerPresent() {
-            // Installed but not serving the connected touch controller yet.
-            step = .replug
-            installed = "\(installedLabel) installed but not loaded yet. Click Reconnect (or unplug the touch device and plug it back in)."
-        } else {
-            step = .none
-            installed = "\(installedLabel), up to date."
+        let entries = properties.map {
+            ExtensionEntry(bundleVersion: $0.bundleVersion,
+                           label: Bundle(url: $0.url)?.object(forInfoDictionaryKey: "XeneonVersion") as? String,
+                           enabled: $0.isEnabled, awaitingApproval: $0.isAwaitingUserApproval, uninstalling: $0.isUninstalling)
+        }
+        let (next, label) = installStep(entries: entries, bundledVersion: Self.bundledVersion,
+                                        runningLabel: Versions.runningDriver(),
+                                        controllerPresent: IOKitLookup.touchControllerPresent)
+        step = next
+        buildInstalled = next == .install ? nil : label
+        switch next {
+        case .install: installed = "Not installed."
+        case .approve: installed = "Waiting for your approval in System Settings › General › Login Items & Extensions › Driver Extensions."
+        case .restart: installed = Self.restartMessage
+        case .update: installed = "\(label) installed. Update to \(Self.appLabel) is ready."
+        case .replug: installed = "\(label) installed but not loaded yet. Click Reconnect."
+        case .none: installed = "\(label), up to date."
         }
     }
 
@@ -97,7 +78,7 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
             // macOS refuses while an older version is still being replaced; only a restart clears it.
             status = ""
             step = .restart
-            installed = "An older version is still loaded. Restart the Mac to finish the update."
+            installed = Self.restartMessage
         } else { status = "Failed: \(error.localizedDescription)" }
     }
 }
@@ -116,12 +97,12 @@ enum TouchFeatureFlag {
         let pb = "/usr/libexec/PlistBuddy"
         let cmd = "mkdir -p '\(dir)'; \(pb) -c 'Delete :SupportExternalTouchscreen' '\(path)' 2>/dev/null; " +
                   "\(pb) -c 'Add :SupportExternalTouchscreen dict' -c 'Add :SupportExternalTouchscreen:Enabled bool true' '\(path)'"
-        if let e = DisplayFix.runAsAdmin(cmd) { return "Couldn't turn it on: \(e)" }
+        if let e = Privileged.run(cmd) { return "Couldn't turn it on: \(e)" }
         return enabled ? "Turned on. Restart the Mac to apply." : "Couldn't turn it on."
     }
 
     static func disable() -> String {
-        if let e = DisplayFix.runAsAdmin("/usr/libexec/PlistBuddy -c 'Delete :SupportExternalTouchscreen' '\(path)'") {
+        if let e = Privileged.run("/usr/libexec/PlistBuddy -c 'Delete :SupportExternalTouchscreen' '\(path)'") {
             return "Couldn't turn it off: \(e)"
         }
         return "Turned off. Restart the Mac to apply."
@@ -132,24 +113,19 @@ enum TouchFeatureFlag {
 enum Versions {
     // The running driver's label, from its config service (personality key XeneonVersion).
     static func runningDriver() -> String? {
-        let m = IOServiceMatching("IOUserService") as NSMutableDictionary
-        m["IOPropertyMatch"] = ["IOUserClass": "XeneonConfig"]
-        let s = IOServiceGetMatchingService(kIOMainPortDefault, m)
+        let s = IOKitLookup.configService()
         guard s != 0 else { return nil }
         defer { IOObjectRelease(s) }
         // Builds before version stamping have no label: report that rather than "not running".
-        return IORegistryEntryCreateCFProperty(s, "XeneonVersion" as CFString, nil, 0)?.takeRetainedValue() as? String
-            ?? "older build (restart to load the new one)"
+        return IOKitLookup.stringProperty(s, "XeneonVersion") ?? "older build (restart to load the new one)"
     }
 
     // The bridge firmware's label, carried in its USB serial number string.
     static func bridgeFirmware() -> String? {
-        let m = IOServiceMatching("IOUSBHostDevice") as NSMutableDictionary
-        m["idVendor"] = 0xCAFE; m["idProduct"] = 0x4E58
-        let s = IOServiceGetMatchingService(kIOMainPortDefault, m)
+        let s = IOKitLookup.usbDevice(vid: IOKitLookup.bridge.vid, pid: IOKitLookup.bridge.pid)
         guard s != 0 else { return nil }
         defer { IOObjectRelease(s) }
-        return IORegistryEntryCreateCFProperty(s, "USB Serial Number" as CFString, nil, 0)?.takeRetainedValue() as? String
+        return IOKitLookup.stringProperty(s, "USB Serial Number")
     }
 }
 
@@ -164,28 +140,20 @@ enum DisplayFix {
     static func plistData() throws -> Data {
         func be32(_ v: [UInt32]) -> Data { Data(v.flatMap { withUnsafeBytes(of: $0.bigEndian, Array.init) }) }
         let dict: [String: Any] = [
-            "DisplayVendorID": 0x0E58,
-            "DisplayProductID": 0xED00,
+            "DisplayVendorID": Int(XT_DISPLAY_VENDOR),
+            "DisplayProductID": Int(XT_DISPLAY_PRODUCT),
             "DisplayIsTV": false,
-            "DisplayPixelDimensions": be32([2560, 720]),
-            "default-resolution": be32([2560, 720, 60]),
+            "DisplayPixelDimensions": be32([UInt32(XT_PANEL_WIDTH_PX), UInt32(XT_PANEL_HEIGHT_PX)]),
+            "default-resolution": be32([UInt32(XT_PANEL_WIDTH_PX), UInt32(XT_PANEL_HEIGHT_PX), 60]),
         ]
         return try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
-    }
-
-    // Runs a shell command as root after the standard macOS admin password prompt.
-    static func runAsAdmin(_ cmd: String) -> String? {
-        let escaped = cmd.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        var err: NSDictionary?
-        NSAppleScript(source: "do shell script \"\(escaped)\" with administrator privileges")?.executeAndReturnError(&err)
-        return err.map { ($0[NSAppleScript.errorMessage] as? String) ?? "failed" }
     }
 
     static func install() -> String {
         do {
             let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("xeneon-override.plist")
             try plistData().write(to: tmp)
-            if let e = runAsAdmin("mkdir -p '\(dir)' && cp '\(tmp.path)' '\(path)' && chown root:wheel '\(path)' && chmod 644 '\(path)'") {
+            if let e = Privileged.run("mkdir -p '\(dir)' && cp '\(tmp.path)' '\(path)' && chown root:wheel '\(path)' && chmod 644 '\(path)'") {
                 return "Display fix failed: \(e)"
             }
             return "Display fix installed. Unplug and replug the Xeneon Edge (or restart), then pick 2560 x 720 in Displays."
@@ -193,9 +161,20 @@ enum DisplayFix {
     }
 
     static func remove() -> String {
-        if let e = runAsAdmin("rm -f '\(path)'") { return "Remove failed: \(e)" }
+        if let e = Privileged.run("rm -f '\(path)'") { return "Remove failed: \(e)" }
         return "Display fix removed. Unplug and replug the Xeneon Edge (or restart)."
     }
+}
+
+enum Privileged {
+    // Runs a shell command as root after the standard macOS admin password prompt.
+    static func run(_ cmd: String) -> String? {
+        let escaped = cmd.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        var err: NSDictionary?
+        NSAppleScript(source: "do shell script \"\(escaped)\" with administrator privileges")?.executeAndReturnError(&err)
+        return err.map { ($0[NSAppleScript.errorMessage] as? String) ?? "failed" }
+    }
+
 }
 
 // One shared model for the menu bar item and the settings window, started at launch (the window may never open).
@@ -252,13 +231,13 @@ private struct StatusRows: View {
     @ObservedObject var installer: Installer
     @ObservedObject var dock = DockGuard.shared
     var body: some View {
-        let connected = agent.status.hasPrefix("Connected,")
+        let connected = agent.connection.isConnected
         StatusRow(symbol: connected ? "display" : "display.trianglebadge.exclamationmark",
                   color: connected ? .green : (agent.health == .off ? .secondary : .orange),
-                  title: "Display", detail: agent.status)
-        let touching = agent.touch.hasPrefix("Multi-touch") || agent.touch.hasPrefix("Single touch")
+                  title: "Display", detail: agent.connection.description)
+        let touching = agent.touch.isActive
         StatusRow(symbol: touching ? "hand.point.up.left.fill" : "hand.point.up.left",
-                  color: touching ? .green : .secondary, title: "Touch", detail: agent.touch.isEmpty ? "…" : agent.touch)
+                  color: touching ? .green : .secondary, title: "Touch", detail: agent.touch.description)
         StatusRow(symbol: installer.step == .none ? "checkmark.seal.fill" : "exclamationmark.triangle",
                   color: installer.step == .none ? .green : .orange,
                   title: "Driver", detail: installer.installed)
@@ -266,14 +245,14 @@ private struct StatusRows: View {
             StatusRow(symbol: "dock.rectangle", color: .orange, title: "Dock",
                       detail: "The Dock is on another display. Push the pointer down at a part of the main display's bottom edge with no screen below it to bring it back.")
         }
-        if !TouchFeatureFlag.enabled {
+        if !agent.featureFlagOn {
             StatusRow(symbol: "exclamationmark.triangle", color: .orange, title: "macOS touch support",
                       detail: "Off. Turn it on in Settings, then restart.")
         }
-        if !agent.recoveryStatus.isEmpty {
-            StatusRow(symbol: agent.recoveryStatus.hasPrefix("Recovered") ? "checkmark.circle" : "arrow.triangle.2.circlepath",
-                      color: agent.recoveryStatus.hasPrefix("Recovered") ? .green : .orange,
-                      title: "HDMI recovery", detail: agent.recoveryStatus)
+        if agent.recovery != .idle {
+            let done = !agent.recovery.needsAttention
+            StatusRow(symbol: done ? "checkmark.circle" : "arrow.triangle.2.circlepath", color: done ? .green : .orange,
+                      title: "HDMI recovery", detail: agent.recovery.description)
         }
     }
 }
@@ -312,7 +291,6 @@ private struct SettingsView: View {
     @ObservedObject var dock = DockGuard.shared
     @State private var fixInstalled = DisplayFix.installed
     @State private var fixMessage = ""
-    @State private var flagOn = TouchFeatureFlag.enabled
     @State private var flagMessage = ""
 
     var body: some View {
@@ -326,10 +304,10 @@ private struct SettingsView: View {
                 Text("Opens a full-screen test on the Xeneon Edge: rings show each finger, a crosshair shows where taps click, and the top line names the gesture macOS sees.").font(.caption)
             }
             Section {
-                LabeledContent("External touchscreen support", value: flagOn ? "On" : "Off")
+                LabeledContent("External touchscreen support", value: agent.featureFlagOn ? "On" : "Off")
                 HStack {
-                    Button("Turn On") { flagMessage = TouchFeatureFlag.enable(); flagOn = TouchFeatureFlag.enabled }.disabled(flagOn)
-                    Button("Turn Off") { flagMessage = TouchFeatureFlag.disable(); flagOn = TouchFeatureFlag.enabled }.disabled(!flagOn)
+                    Button("Turn On") { flagMessage = TouchFeatureFlag.enable(); agent.refreshFeatureFlag() }.disabled(agent.featureFlagOn)
+                    Button("Turn Off") { flagMessage = TouchFeatureFlag.disable(); agent.refreshFeatureFlag() }.disabled(!agent.featureFlagOn)
                 }
                 if !flagMessage.isEmpty { Text(flagMessage).font(.caption).foregroundStyle(.secondary) }
             } header: {
@@ -370,11 +348,12 @@ private struct SettingsView: View {
             }
             Section("Versions") {
                 LabeledContent("App", value: Installer.appLabel)
-                LabeledContent("Driver (running)", value: Versions.runningDriver() ?? "not running")
-                LabeledContent("Bridge firmware", value: Versions.bridgeFirmware() ?? "not connected")
+                LabeledContent("Driver (running)", value: agent.runningDriver ?? "not running")
+                LabeledContent("Bridge firmware", value: agent.bridgeFirmware ?? "not connected")
             }
             Section("General") {
                 Toggle("Start at login", isOn: Binding(get: { agent.startAtLogin }, set: { agent.setStartAtLogin($0) }))
+                if !agent.loginItemError.isEmpty { Text(agent.loginItemError).font(.caption).foregroundStyle(.secondary) }
                 Toggle("Keep the Dock on the main display", isOn: $dock.enabled)
                 Text("Stops the Dock jumping to the Xeneon Edge when the pointer or a touch reaches its bottom edge.").font(.caption).foregroundStyle(.secondary)
                 Text("Keeps touch configured and recovers the Xeneon Edge's HDMI input automatically.").font(.caption).foregroundStyle(.secondary)
@@ -383,6 +362,6 @@ private struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
-        .onAppear { agent.refresh(); installer.refreshInstalled(); fixInstalled = DisplayFix.installed; flagOn = TouchFeatureFlag.enabled }
+        .onAppear { agent.refresh(); installer.refreshInstalled(); fixInstalled = DisplayFix.installed }
     }
 }

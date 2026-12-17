@@ -16,7 +16,7 @@ switch, and presents the same touch digitizer to the Mac as "Xeneon Touch Bridge
 ## Flash
 
 1. Hold **BOOT** and plug the board's USB-C into the Mac. A drive named `RP2350` appears.
-2. Copy `xeneon_bridge.uf2` onto it. The board restarts with the firmware.
+2. Copy `xeneon_bridge.uf2` from the [latest release](https://github.com/scyto/xeneon-touch/releases) onto it. The board restarts with the firmware.
 
 To update later without the button, send `BOOT` over the board's serial port, then copy the new file:
 

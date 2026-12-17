@@ -2,13 +2,8 @@
 #include <string.h>
 #include "tusb.h"
 #include "xeneon_desc.h"
-
-#define BRIDGE_VID 0xCAFE
-#define BRIDGE_PID 0x4E58
-
-#ifndef BRIDGE_VERSION
-#define BRIDGE_VERSION "dev-local"   // v1.2.3 or dev-<sha>, set by build.sh
-#endif
+#include "bridge_version.h"
+#include "XeneonProtocol.h"
 
 static const tusb_desc_device_t desc_device = {
     .bLength = sizeof(tusb_desc_device_t),
@@ -18,8 +13,8 @@ static const tusb_desc_device_t desc_device = {
     .bDeviceSubClass = MISC_SUBCLASS_COMMON,
     .bDeviceProtocol = MISC_PROTOCOL_IAD,
     .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,
-    .idVendor = BRIDGE_VID,
-    .idProduct = BRIDGE_PID,
+    .idVendor = XT_BRIDGE_VID,
+    .idProduct = XT_BRIDGE_PID,
     .bcdDevice = 0x0100,
     .iManufacturer = 1,
     .iProduct = 2,

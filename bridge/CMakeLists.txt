@@ -18,7 +18,7 @@ add_executable(xeneon_bridge
     src/usb_descriptors.c
     ${PICO_TINYUSB_PATH}/src/portable/raspberrypi/pio_usb/hcd_pio_usb.c
 )
-target_include_directories(xeneon_bridge PRIVATE src)
+target_include_directories(xeneon_bridge PRIVATE src ../Shared)
 target_compile_definitions(xeneon_bridge PRIVATE PIO_USB_USE_TINYUSB)
 target_link_libraries(xeneon_bridge PRIVATE pico_stdlib pico_multicore pico_util pico_pio_usb tinyusb_device tinyusb_host)
 pico_add_extra_outputs(xeneon_bridge)

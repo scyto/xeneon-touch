@@ -62,10 +62,6 @@
 				<key>XeneonVersion</key>
 				<string>$(XT_VERSION)</string>
 			</dict>
-			<key>XeneonFakeTwoFinger</key>
-			<false/>
-			<key>XeneonFakeTwoFingerMode</key>
-			<integer>0</integer>
 			<key>XeneonScaleXPermille</key>
 			<integer>1000</integer>
 			<key>XeneonScaleYPermille</key>

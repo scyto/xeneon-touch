@@ -9,13 +9,14 @@ settings:
     CODE_SIGN_STYLE: Automatic
     # Version stamping: scripts/build-app.sh and CI pass real values (see scripts/version.sh).
     XT_VERSION: dev-local
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "16"
+    MARKETING_VERSION: "0.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    HEADER_SEARCH_PATHS: $(SRCROOT)/Shared
 targets:
   XeneonTouch:
     type: application
     platform: macOS
-    sources: [App]
+    sources: [App, {path: Shared, buildPhase: none}]
     dependencies:
       - target: Driver
         embed: true
@@ -31,10 +32,11 @@ targets:
         INFOPLIST_KEY_LSUIElement: YES
         INFOPLIST_KEY_CFBundleDisplayName: Xeneon Touch
         ENABLE_HARDENED_RUNTIME: YES
+        SWIFT_OBJC_BRIDGING_HEADER: Shared/XeneonProtocol.h
   Driver:
     type: driver-extension
     platform: macOS
-    sources: [Driver]
+    sources: [Driver, {path: Shared, buildPhase: none}]
     settings:
       base:
         PRODUCT_NAME: com.alexbal.XeneonTouch.Driver

@@ -5,9 +5,9 @@ tools/calibrate
 tools/hidwatch
 tools/usbctl
 bridge/build/
-bridge/build2/
-bridge/build3/
 tools/mtdemo
 .DS_Store
 bridge/.deps/
 bridge/build-ci/
+XeneonTouch.xcodeproj/
+bridge/xeneon_bridge.uf2

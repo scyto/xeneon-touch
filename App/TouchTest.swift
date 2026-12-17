@@ -12,7 +12,6 @@ final class TouchTest {
     private var window: NSWindow?
     private var view: TouchTestView?
     private var hid: IOHIDManager?
-    private let buf = UnsafeMutablePointer<UInt8>.allocate(capacity: 64)
 
     func show() {
         if let window { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); return }
@@ -41,45 +40,44 @@ final class TouchTest {
     static func xeneonScreen() -> NSScreen? {
         NSScreen.screens.first { s in
             guard let id = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return false }
-            return CGDisplayVendorNumber(id) == XeneonAgent.xeneonVendor && CGDisplayModelNumber(id) == XeneonAgent.xeneonProduct
+            return XeneonAgent.isXeneon(id)
         }
     }
 
-    // Raw finger reports: the bridge (CAFE:4E58, report 0x0D, 10 contacts) and the direct cable (27C0:0859,
-    // mouse-mode report 0x07, one contact).
+    // Raw finger reports: the bridge (report 0x0D, 10 contacts) and the direct cable (mouse-mode report 7, one
+    // contact). Registered on the manager, so a device plugged in while the test is open is picked up too.
     private func startHID() {
         let m = IOHIDManagerCreate(kCFAllocatorDefault, 0)
         IOHIDManagerSetDeviceMatchingMultiple(m, [
-            [kIOHIDVendorIDKey: 0xCAFE, kIOHIDProductIDKey: 0x4E58],
-            [kIOHIDVendorIDKey: 0x27C0, kIOHIDProductIDKey: 0x0859],
+            [kIOHIDVendorIDKey: IOKitLookup.bridge.vid, kIOHIDProductIDKey: IOKitLookup.bridge.pid],
+            [kIOHIDVendorIDKey: IOKitLookup.controller.vid, kIOHIDProductIDKey: IOKitLookup.controller.pid],
         ] as CFArray)
-        IOHIDManagerOpen(m, 0)
-        let ctx = Unmanaged.passUnretained(self).toOpaque()
-        for d in (IOHIDManagerCopyDevices(m) as? Set<IOHIDDevice>) ?? [] {
-            IOHIDDeviceRegisterInputReportCallback(d, buf, 64, { ctx, _, _, _, _, r, len in
-                guard let ctx else { return }
-                let me = Unmanaged<TouchTest>.fromOpaque(ctx).takeUnretainedValue()
-                var now: [Int: CGPoint]?
-                if len >= 54 && r[0] == 0x0D {
-                    let count = min(Int(r[53]), 10)
-                    var f: [Int: CGPoint] = [:]
-                    for i in 0..<count {
-                        let c = r + 1 + i * 5
-                        guard c[0] & 1 == 1 else { continue }
-                        f[Int(c[0] >> 4)] = CGPoint(x: Double(Int(c[1]) | Int(c[2]) << 8) / 16383,
-                                                    y: Double(Int(c[3]) | Int(c[4]) << 8) / 9599)
-                    }
-                    now = f
-                } else if len >= 6 && r[0] == 0x07 {
-                    now = r[1] & 1 == 1 ? [0: CGPoint(x: Double(Int(r[2]) | Int(r[3]) << 8) / 16383,
-                                                      y: Double(Int(r[4]) | Int(r[5]) << 8) / 9599)] : [:]
-                }
-                guard let now else { return }
-                DispatchQueue.main.async { me.view?.setRaw(now) }
-            }, ctx)
-        }
+        // Callbacks run on the main run loop.
+        IOHIDManagerRegisterInputReportCallback(m, { ctx, _, _, _, _, r, len in
+            guard let ctx, let now = TouchTest.fingers(r, len) else { return }
+            Unmanaged<TouchTest>.fromOpaque(ctx).takeUnretainedValue().view?.setRaw(now)
+        }, Unmanaged.passUnretained(self).toOpaque())
         IOHIDManagerScheduleWithRunLoop(m, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
+        IOHIDManagerOpen(m, 0)
         hid = m
+    }
+
+    // Fingers down in a report, by contact id, normalised with a top-left origin. nil for other reports.
+    static func fingers(_ r: UnsafePointer<UInt8>, _ len: Int) -> [Int: CGPoint]? {
+        func point(_ c: UnsafePointer<UInt8>) -> CGPoint {
+            CGPoint(x: Double(Int(c[0]) | Int(c[1]) << 8) / Double(XT_MAX_X), y: Double(Int(c[2]) | Int(c[3]) << 8) / Double(XT_MAX_Y))
+        }
+        let slots = Int(XT_CONTACT_SLOTS), size = Int(XT_CONTACT_SIZE), countAt = 1 + slots * size + 2
+        if len > countAt && r[0] == UInt8(XT_REPORT_MULTITOUCH) {
+            var f: [Int: CGPoint] = [:]
+            for i in 0..<min(Int(r[countAt]), slots) {
+                let c = r + 1 + i * size
+                if c[0] & 1 == 1 { f[Int(c[0] >> 4)] = point(c + 1) }
+            }
+            return f
+        }
+        if len >= 6 && r[0] == UInt8(XT_REPORT_MOUSE) { return r[1] & 1 == 1 ? [0: point(r + 2)] : [:] }
+        return nil
     }
 }
 

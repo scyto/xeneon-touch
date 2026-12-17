@@ -2,7 +2,7 @@
 # Prints the build's version label and build number.
 #   On a v* tag:  v0.2.0        (formal release, from main)
 #   Otherwise:    dev-1a2b3c4   (dev build; "-dirty" if there are uncommitted changes)
-# Usage: scripts/version.sh [label|number|marketing]
+# Usage: scripts/version.sh [label|number|marketing|all]   (all: the three, one per line)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tag=$(git describe --tags --exact-match --match 'v*' 2>/dev/null || true)
@@ -13,4 +13,5 @@ case "${1:-label}" in
   label) echo "$label" ;;
   number) git rev-list --count HEAD ;;
   marketing) echo "${last#v}" ;;
+  all) echo "$label"; git rev-list --count HEAD; echo "${last#v}" ;;
 esac

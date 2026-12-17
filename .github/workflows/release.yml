@@ -16,17 +16,22 @@ env:
   EXPORT_METHOD: debugging     # development signing; becomes developer-id once Apple approves the DriverKit entitlements
 
 jobs:
-  firmware:
+  on-main:
+    name: Tag is on main
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib cmake ninja-build
-      - run: bridge/build.sh
-      - uses: actions/upload-artifact@v4
-        with: { name: firmware, path: bridge/build-ci/xeneon_bridge.uf2 }
+      - run: |
+          git fetch -q origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+
+  firmware:
+    needs: on-main
+    uses: ./.github/workflows/firmware.yml
 
   app:
+    needs: on-main
     runs-on: [self-hosted, macOS]
     steps:
       - uses: actions/checkout@v4
@@ -37,13 +42,14 @@ jobs:
         run: scripts/build-app.sh -configuration Release -archivePath build/XeneonTouch.xcarchive archive
       - name: Export
         run: |
+          TEAM=$(awk '/DEVELOPMENT_TEAM:/ {print $2}' project.yml)
           cat > build/export.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
             <key>method</key><string>${EXPORT_METHOD}</string>
             <key>signingStyle</key><string>automatic</string>
-            <key>teamID</key><string>65VYGSX4JJ</string>
+            <key>teamID</key><string>${TEAM}</string>
           </dict></plist>
           PLIST
           xcodebuild -exportArchive -archivePath build/XeneonTouch.xcarchive -exportPath build/export \
