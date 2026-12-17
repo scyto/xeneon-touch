@@ -24,6 +24,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.alexbal.XeneonTouch
         CODE_SIGN_ENTITLEMENTS: App/XeneonTouchApp.entitlements
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Xeneon Touch
         ENABLE_HARDENED_RUNTIME: YES
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"

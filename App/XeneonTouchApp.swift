@@ -101,38 +101,141 @@ enum DisplayFix {
     }
 }
 
+// One shared model for the menu bar item and the settings window, started at launch (the window may never open).
+final class AppModel {
+    static let shared = AppModel()
+    let installer = Installer()
+    let agent = XeneonAgent()
+    private init() {
+        DispatchQueue.main.async {
+            self.agent.start()
+            self.installer.refreshInstalled()
+        }
+    }
+}
+
 @main
 struct XeneonTouchApp: App {
-    @StateObject private var installer = Installer()
-    @StateObject private var agent = XeneonAgent()
-    @State private var displayStatus = DisplayFix.installed ? "Display fix is installed." : "Display fix is not installed."
+    @ObservedObject private var agent = AppModel.shared.agent
+    @ObservedObject private var installer = AppModel.shared.installer
+
     var body: some Scene {
-        WindowGroup("Xeneon Touch") {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Xeneon Edge").font(.headline)
-                Text(agent.status).font(.callout).textSelection(.enabled)
-                if !agent.touch.isEmpty { Text(agent.touch).font(.callout) }
-                if !agent.recoveryStatus.isEmpty { Text(agent.recoveryStatus).font(.callout).foregroundStyle(.orange) }
-                Toggle("Start at login (keeps touch configured)", isOn: Binding(get: { agent.startAtLogin },
-                                                                             set: { agent.setStartAtLogin($0) }))
-                Divider()
-                Text("Touch driver").font(.headline).padding(.top, 4)
-                Text(installer.installed).font(.callout)
-                HStack {
-                    Button("Install driver") { installer.activate() }
-                    Button("Remove driver") { installer.deactivate() }
-                }
-                Text("Xeneon Edge resolution fix (USB-C)").font(.headline).padding(.top, 8)
-                Text(displayStatus).font(.callout).foregroundStyle(.secondary)
-                HStack {
-                    Button("Install display fix") { displayStatus = DisplayFix.install() }
-                    Button("Remove display fix") { displayStatus = DisplayFix.remove() }
-                }
-                Text(installer.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-            }
-            .padding(20)
-            .frame(minWidth: 460)
-            .onAppear { agent.start(); installer.refreshInstalled() }
+        MenuBarExtra {
+            MenuContent(agent: agent, installer: installer)
+        } label: {
+            Image(systemName: agent.health == .ok ? "hand.point.up.left.fill"
+                              : agent.health == .attention ? "hand.point.up.left.and.text" : "hand.point.up.left")
         }
+        .menuBarExtraStyle(.window)
+
+        Window("Xeneon Touch", id: "settings") {
+            SettingsView(agent: agent, installer: installer)
+        }
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
+    }
+}
+
+private struct StatusRow: View {
+    let symbol: String, color: Color, title: String, detail: String
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(color).frame(width: 16)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+private struct StatusRows: View {
+    @ObservedObject var agent: XeneonAgent
+    @ObservedObject var installer: Installer
+    var body: some View {
+        let connected = agent.status.hasPrefix("Connected,")
+        StatusRow(symbol: connected ? "display" : "display.trianglebadge.exclamationmark",
+                  color: connected ? .green : (agent.health == .off ? .secondary : .orange),
+                  title: "Display", detail: agent.status)
+        let touching = agent.touch.hasPrefix("Multi-touch") || agent.touch.hasPrefix("Single touch")
+        StatusRow(symbol: touching ? "hand.point.up.left.fill" : "hand.point.up.left",
+                  color: touching ? .green : .secondary, title: "Touch", detail: agent.touch.isEmpty ? "…" : agent.touch)
+        StatusRow(symbol: installer.installed.hasPrefix("Installed") ? "checkmark.seal.fill" : "exclamationmark.triangle",
+                  color: installer.installed.contains("up to date") ? .green : .orange,
+                  title: "Driver", detail: installer.installed)
+        if !agent.recoveryStatus.isEmpty {
+            StatusRow(symbol: agent.recoveryStatus.hasPrefix("Recovered") ? "checkmark.circle" : "arrow.triangle.2.circlepath",
+                      color: agent.recoveryStatus.hasPrefix("Recovered") ? .green : .orange,
+                      title: "HDMI recovery", detail: agent.recoveryStatus)
+        }
+    }
+}
+
+private struct MenuContent: View {
+    @ObservedObject var agent: XeneonAgent
+    @ObservedObject var installer: Installer
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Xeneon Touch").font(.headline)
+            StatusRows(agent: agent, installer: installer)
+            Divider()
+            HStack {
+                Button("Settings…") {
+                    openWindow(id: "settings")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+                Spacer()
+                Button("Quit") { NSApp.terminate(nil) }
+            }
+        }
+        .padding(14)
+        .frame(width: 320)
+    }
+}
+
+private struct SettingsView: View {
+    @ObservedObject var agent: XeneonAgent
+    @ObservedObject var installer: Installer
+    @State private var fixInstalled = DisplayFix.installed
+    @State private var fixMessage = ""
+
+    var body: some View {
+        Form {
+            Section("Status") {
+                StatusRows(agent: agent, installer: installer)
+            }
+            Section {
+                HStack {
+                    Button("Install or Update") { installer.activate() }
+                    Button("Remove") { installer.deactivate() }
+                }
+                if !installer.status.isEmpty { Text(installer.status).font(.caption).foregroundStyle(.secondary) }
+            } header: {
+                Text("Touch driver")
+            } footer: {
+                Text("After installing, replug the Xeneon's touch cable (or the Pico bridge).").font(.caption)
+            }
+            Section {
+                LabeledContent("Resolution fix", value: fixInstalled ? "Installed" : "Not installed")
+                HStack {
+                    Button(fixInstalled ? "Reinstall" : "Install") { fixMessage = DisplayFix.install(); fixInstalled = DisplayFix.installed }
+                    Button("Remove") { fixMessage = DisplayFix.remove(); fixInstalled = DisplayFix.installed }.disabled(!fixInstalled)
+                }
+                if !fixMessage.isEmpty { Text(fixMessage).font(.caption).foregroundStyle(.secondary) }
+            } header: {
+                Text("Display")
+            } footer: {
+                Text("Over USB-C the Xeneon tells macOS it is 1920 × 1080. The fix makes 2560 × 720 its native and default mode. Not needed over HDMI. Asks for your password.").font(.caption)
+            }
+            Section("General") {
+                Toggle("Start at login", isOn: Binding(get: { agent.startAtLogin }, set: { agent.setStartAtLogin($0) }))
+                Text("Keeps touch configured and recovers the Xeneon's HDMI input automatically.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 480)
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear { agent.refresh(); installer.refreshInstalled(); fixInstalled = DisplayFix.installed }
     }
 }

@@ -13,6 +13,10 @@ final class XeneonAgent: ObservableObject {
     @Published var status = "Looking for the Xeneon…"
     @Published var recoveryStatus = ""
     @Published var touch = ""
+    enum Health { case ok, attention, off }
+    @Published var health: Health = .off
+    private var started = false
+    private var timer: Timer?
     @Published var startAtLogin = SMAppService.mainApp.status == .enabled
 
     static let xeneonVendor: UInt32 = 0x0E58, xeneonProduct: UInt32 = 0xED00
@@ -25,6 +29,10 @@ final class XeneonAgent: ObservableObject {
     private var lastRecovery = Date.distantPast
 
     func start() {
+        guard !started else { return }
+        started = true
+        // Touch services come and go (replug, sleep) without a notification we listen for; poll lightly.
+        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refresh() }
         CGDisplayRegisterReconfigurationCallback({ _, flags, ctx in
             guard !flags.contains(.beginConfigurationFlag), let ctx else { return }
             let agent = Unmanaged<XeneonAgent>.fromOpaque(ctx).takeUnretainedValue()
@@ -44,6 +52,14 @@ final class XeneonAgent: ObservableObject {
         while case let s = IOIteratorNext(configIterator), s != 0 { IOObjectRelease(s) }
 
         refresh()
+    }
+
+    private var configured = false
+
+    private func updateHealth() {
+        if recovering || !recoveryStatus.isEmpty && !recoveryStatus.hasPrefix("Recovered") { health = .attention; return }
+        guard Self.xeneon() != nil else { health = Self.placeholderPresent() ? .attention : .off; return }
+        health = (configured && (touch.hasPrefix("Multi-touch") || touch.hasPrefix("Single touch"))) ? .ok : .attention
     }
 
     func setStartAtLogin(_ on: Bool) {
@@ -122,16 +138,17 @@ final class XeneonAgent: ObservableObject {
             let vid = IORegistryEntryCreateCFProperty(s, "VendorID" as CFString, nil, 0)?.takeRetainedValue() as? Int
             if !hasUUID { waiting = true } else if vid == 0xCAFE { bridge = true } else if cls == "XeneonTouch" { direct = true }
         }
-        if bridge { return "Touch: multi-touch through the Pico bridge." }
-        if direct { return "Touch: single touch over the direct cable." }
-        if waiting { return "Touch: driver waiting for the display ID." }
-        return "Touch: no touch controller connected."
+        if bridge { return "Multi-touch through the Pico bridge" }
+        if direct { return "Single touch over the direct cable" }
+        if waiting { return "Driver waiting for the display ID" }
+        return "No touch controller connected"
     }
 
     func refresh() {
         touch = Self.touchSummary()
         if Self.placeholderPresent() && Self.touchControllerPresent() { recoverPlaceholder() }
-        guard let x = Self.xeneon() else { status = "Xeneon Edge display not found."; return }
+        defer { updateHealth() }
+        guard let x = Self.xeneon() else { status = Self.placeholderPresent() ? "Connected with a placeholder EDID (recovering)." : "Not connected."; return }
         // The Xeneon is back with its real EDID: drop any stale recovery warning.
         if !recovering && recoveryStatus.hasPrefix("Recovery didn't take") { recoveryStatus = "" }
 
@@ -149,10 +166,13 @@ final class XeneonAgent: ObservableObject {
             return IOConnectCallScalarMethod(conn, 1, &scalars, 2, nil, nil)
         }
         if r1 == kIOReturnSuccess && r2 == kIOReturnSuccess {
-            status = "Driver configured: display \(x.uuid.prefix(8))…, native \(x.nativeW)x\(x.nativeH), touch scale \(sx)/\(sy)."
+            status = "Connected, \(x.nativeW) × \(x.nativeH) native, touch scale \(sx)/\(sy) (display \(x.uuid.prefix(8)))."
+            configured = true
         } else if r1 == kIOReturnNotFound {
-            status = "Driver not running yet (install it below)."
+            configured = false
+            status = "Connected, but the touch driver isn't running."
         } else {
+            configured = false
             status = String(format: "Could not configure the driver (0x%x / 0x%x).", r1, r2)
         }
     }
