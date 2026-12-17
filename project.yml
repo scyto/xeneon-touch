@@ -2,7 +2,7 @@ name: XeneonTouch
 options:
   bundleIdPrefix: com.alexbal
   deploymentTarget:
-    macOS: "27.0"
+    macOS: "15.0"
 settings:
   base:
     DEVELOPMENT_TEAM: 65VYGSX4JJ
