@@ -1,6 +1,7 @@
 import SwiftUI
 import SystemExtensions
 import IOKit
+import Security
 
 let driverID = "com.alexbal.XeneonTouch.Driver"
 
@@ -43,8 +44,11 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
             installed = "Build \(p.bundleVersion) installed; an older build is still being removed. Restart the Mac to finish updating."
             return
         }
-        let label = Versions.runningDriver() ?? p.bundleShortVersion
-        installed = "Installed: \(label) (build \(p.bundleVersion))\(waiting), \(note)."
+        installed = "Installed: build \(p.bundleVersion)\(waiting), \(note)."
+        // The running driver can lag behind the installed one until it's reloaded.
+        if let running = Versions.runningBuild(), running != p.bundleVersion {
+            installed += " Running: build \(running). Unplug the Xeneon Edge's USB-C cable (or the Pico bridge) and plug it back in; restart if that doesn't switch it."
+        }
     }
 
     func activate() { submit(.activationRequest(forExtensionWithIdentifier: driverID, queue: .main), "Activating") }
@@ -112,6 +116,32 @@ enum Versions {
         // Builds before version stamping have no label: report that rather than "not running".
         return IORegistryEntryCreateCFProperty(s, "XeneonVersion" as CFString, nil, 0)?.takeRetainedValue() as? String
             ?? "older build (restart to load the new one)"
+    }
+
+    // Build number (CFBundleVersion) of the driver code that is actually running: the dext bundle whose
+    // code hash matches the running touch service's IOUserServerCDHash.
+    static func runningBuild() -> String? {
+        let m = IOServiceMatching("IOUserService") as NSMutableDictionary
+        m["IOPropertyMatch"] = ["IOUserClass": "XeneonConfig"]
+        let s = IOServiceGetMatchingService(kIOMainPortDefault, m)
+        guard s != 0 else { return nil }
+        defer { IOObjectRelease(s) }
+        let props = IORegistryEntryCreateCFProperty(s, "IOMatchedPersonality" as CFString, nil, 0)?.takeRetainedValue() as? [String: Any]
+        guard let hash = props?["IOUserServerCDHash"] as? String else { return nil }
+        // Installed copies live under /Library/SystemExtensions/<uuid>/<id>.dext; find the one with this hash.
+        let root = URL(fileURLWithPath: "/Library/SystemExtensions")
+        for dir in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
+            let dext = dir.appendingPathComponent("\(driverID).dext")
+            var code: SecStaticCode?
+            guard SecStaticCodeCreateWithPath(dext as CFURL, [], &code) == errSecSuccess, let code else { continue }
+            var info: CFDictionary?
+            guard SecCodeCopySigningInformation(code, [], &info) == errSecSuccess,
+                  let d = info as? [String: Any], let cd = d[kSecCodeInfoUnique as String] as? Data else { continue }
+            if cd.map({ String(format: "%02x", $0) }).joined() == hash {
+                return Bundle(url: dext)?.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+            }
+        }
+        return nil
     }
 
     // The bridge firmware's label, carried in its USB serial number string.
