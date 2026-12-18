@@ -49,6 +49,9 @@ jobs:
         run: |
           SHA=${GITHUB_SHA::7}
           R="$GITHUB_REPOSITORY"
-          gh release delete dev-build --repo "$R" --yes 2>/dev/null || true
+          # --cleanup-tag: a draft has no tag of its own, but drop any leftover dev-build tag so it can't point at
+          # older code than the files.
+          gh release delete dev-build --repo "$R" --yes --cleanup-tag 2>/dev/null || true
+          gh api -X DELETE "repos/$R/git/refs/tags/dev-build" 2>/dev/null || true
           gh release create dev-build dist/*.zip dist/*.uf2 --repo "$R" --draft --target "$GITHUB_SHA" \
             --title "Dev build dev-$SHA" --notes "Latest dev branch build (dev-$SHA). Development-signed; for testing."
