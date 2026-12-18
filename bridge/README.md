@@ -18,7 +18,7 @@ switch, and presents the same touch digitizer to the Mac as "Xeneon Touch Bridge
 1. Hold **BOOT** and plug the board's USB-C into the Mac. A drive named `RP2350` appears.
 2. Copy `xeneon_bridge.uf2` from the [latest release](https://github.com/scyto/xeneon-touch/releases) onto it. The board restarts with the firmware.
 
-To update later without the button:
+To update later, use **Update** in the app's Settings (it installs over PICOBOOT, so no drive appears). Without the app:
 
 1. Find the bridge's serial port: `ls /dev/cu.usbmodem*` (unplug the bridge and compare if there are several).
 2. Send `BOOT` to it. Touch pauses. Within 15 s, hold five fingers still on the Xeneon Edge for 3 s. The board restarts as `RP2350`.
