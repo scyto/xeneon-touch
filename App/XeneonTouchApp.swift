@@ -232,6 +232,7 @@ private struct StatusRows: View {
     @ObservedObject var agent: XeneonAgent
     @ObservedObject var installer: Installer
     @ObservedObject var dock = DockGuard.shared
+    @ObservedObject var bridge = BridgeUpdater.shared
     var body: some View {
         let connected = agent.connection.isConnected
         StatusRow(symbol: connected ? "display" : "display.trianglebadge.exclamationmark",
@@ -246,6 +247,14 @@ private struct StatusRows: View {
         if dock.enabled && dock.dockElsewhere {
             StatusRow(symbol: "dock.rectangle", color: .orange, title: "Dock",
                       detail: "The Dock is on another display. Push the pointer down at a part of the main display's bottom edge with no screen below it to bring it back.")
+        }
+        if bridge.busy || bridge.state != .idle {
+            let ok: Bool = { if case .done = bridge.state { return true }; return false }()
+            StatusRow(symbol: ok ? "checkmark.circle" : "arrow.down.circle", color: ok ? .green : .orange,
+                      title: "Bridge firmware", detail: bridge.state.message)
+        } else if bridgeUpdateAvailable(installed: agent.bridgeFirmware, bundled: BridgeUpdater.bundledVersion) {
+            StatusRow(symbol: "arrow.down.circle", color: .orange, title: "Bridge firmware",
+                      detail: "\(agent.bridgeFirmware ?? "") installed, \(BridgeUpdater.bundledVersion ?? "") available. Update it in Settings.")
         }
         if !agent.featureFlagOn {
             StatusRow(symbol: "exclamationmark.triangle", color: .orange, title: "macOS touch support",
@@ -284,6 +293,22 @@ private struct MenuContent: View {
         }
         .padding(14)
         .frame(width: 320)
+    }
+}
+
+private struct BridgeUpdateRow: View {
+    @ObservedObject var agent: XeneonAgent
+    @ObservedObject var bridge = BridgeUpdater.shared
+    var body: some View {
+        if bridgeUpdateAvailable(installed: agent.bridgeFirmware, bundled: BridgeUpdater.bundledVersion) || bridge.busy {
+            HStack {
+                Button("Update to \(BridgeUpdater.bundledVersion ?? "")") { bridge.start() }.disabled(bridge.busy)
+                Spacer()
+            }
+            Text("Touch pauses, then the Xeneon Edge asks you to hold five fingers still for 3 seconds. That confirms the update in person.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        if bridge.state != .idle { Text(bridge.state.message).font(.caption).foregroundStyle(.secondary) }
     }
 }
 
@@ -352,6 +377,7 @@ private struct SettingsView: View {
                 LabeledContent("App", value: Installer.appLabel)
                 LabeledContent("Driver (running)", value: agent.runningDriver ?? "not running")
                 LabeledContent("Bridge firmware", value: agent.bridgeFirmware ?? "not connected")
+                BridgeUpdateRow(agent: agent)
             }
             Section("General") {
                 Toggle("Start at login", isOn: Binding(get: { agent.startAtLogin }, set: { agent.setStartAtLogin($0) }))

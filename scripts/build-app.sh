@@ -6,6 +6,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 xcodegen generate --quiet
+# Bundle the firmware: CI downloads it to build/firmware; locally, use the last bridge/build.sh output.
+if [ ! -f build/firmware/xeneon_bridge.uf2 ] && [ -f bridge/build-ci/xeneon_bridge.version ]; then
+  mkdir -p build/firmware && cp bridge/build-ci/xeneon_bridge.uf2 bridge/build-ci/xeneon_bridge.version build/firmware/
+fi
 { read -r label; read -r number; read -r marketing; } < <(scripts/version.sh all)
 account=(-allowProvisioningUpdates)
 [ "${XT_LOCAL_SIGNING:-}" = 1 ] && account=()

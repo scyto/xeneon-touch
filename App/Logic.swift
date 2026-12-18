@@ -96,3 +96,17 @@ func installStep(entries: [ExtensionEntry], bundledVersion: String, runningLabel
     if runningLabel != label && controllerPresent { return (.replug, label) }
     return (.none, label)
 }
+
+// Whether to offer the bundled bridge firmware as an update. Release labels (v1.2.3) compare by version; anything
+// else (dev-<sha>) is offered when it differs. A bundle without firmware, or a bridge that doesn't report a
+// version, never offers one.
+func bridgeUpdateAvailable(installed: String?, bundled: String?) -> Bool {
+    guard let installed, let bundled, !installed.isEmpty, !bundled.isEmpty, installed != bundled else { return false }
+    func release(_ s: String) -> [Int]? {
+        guard s.hasPrefix("v") else { return nil }
+        let parts = s.dropFirst().split(separator: ".").map { Int($0) }
+        return parts.count == 3 && !parts.contains(nil) ? parts.map { $0! } : nil
+    }
+    if let a = release(installed), let b = release(bundled) { return a.lexicographicallyPrecedes(b) }
+    return true
+}

@@ -32,5 +32,15 @@ check(overallHealth(recovery: .idle, xeneonPresent: false, placeholder: true, co
 check(overallHealth(recovery: .recovered(at: Date()), xeneonPresent: true, placeholder: false, configured: true, touch: .singleTouch) == .ok, "all good")
 check(overallHealth(recovery: .idle, xeneonPresent: true, placeholder: false, configured: true, touch: .waitingForDisplay) == .attention, "touch waiting")
 
+// Bridge update
+check(bridgeUpdateAvailable(installed: "v0.2.2", bundled: "v0.2.3"), "older release")
+check(!bridgeUpdateAvailable(installed: "v0.2.3", bundled: "v0.2.3"), "same release")
+check(!bridgeUpdateAvailable(installed: "v0.3.0", bundled: "v0.2.9"), "bridge newer than the app's")
+check(bridgeUpdateAvailable(installed: "v0.2.10", bundled: "v0.10.0"), "numeric, not text, comparison")
+check(bridgeUpdateAvailable(installed: "dev-1234567", bundled: "dev-89abcde"), "dev builds differ")
+check(bridgeUpdateAvailable(installed: "v0.2.3", bundled: "dev-89abcde"), "dev app, release bridge")
+check(!bridgeUpdateAvailable(installed: nil, bundled: "v0.2.3"), "no bridge")
+check(!bridgeUpdateAvailable(installed: "v0.2.3", bundled: nil), "no bundled firmware")
+
 print("app logic: \(failures == 0 ? "ok" : "FAILED")")
 exit(failures == 0 ? 0 : 1)
