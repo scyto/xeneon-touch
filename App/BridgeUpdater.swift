@@ -130,9 +130,12 @@ final class BridgeUpdater: ObservableObject {
         return Darwin.write(fd, bytes, bytes.count) == bytes.count
     }
 
-    // The RP2350 bootloader's drive: a volume with INFO_UF2.TXT naming an RP2350.
+    // The RP2350 bootloader's drive: a volume named RP2350 with INFO_UF2.TXT naming an RP2350. Only that volume is
+    // opened, so other removable drives are never read.
     static func bootloaderVolume() -> URL? {
-        for v in FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? [] {
+        let keys: [URLResourceKey] = [.volumeNameKey]
+        for v in FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: [.skipHiddenVolumes]) ?? [] {
+            guard (try? v.resourceValues(forKeys: Set(keys)))?.volumeName == "RP2350" else { continue }
             let info = v.appendingPathComponent("INFO_UF2.TXT")
             if let text = try? String(contentsOf: info, encoding: .utf8), text.contains("RP2350") { return v }
         }
