@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "hardware/clocks.h"
+#include "hardware/watchdog.h"
 #include "pico/bootrom.h"
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
@@ -75,12 +76,13 @@ int bridge_printf(const char *fmt, ...)
 #define BOOT_FINGERS 5
 #define BOOT_HOLD_MS 3000
 #define BOOT_ARM_MS 15000
-#define BOOT_STILL_TOLERANCE 300   // raw units (of 16383 / 9599): about 50 px
+#define BOOT_STILL_TOLERANCE 600   // raw units (of 16383 / 9599): about 90 px across, 45 px down
 static volatile uint64_t boot_armed_until_us;   // 0 = not armed (core 0 sets, core 1 reads)
 static volatile bool boot_confirmed;            // core 1 sets, core 0 acts
 static absolute_time_t boot_hold_start;
 static bool boot_holding;
 static uint8_t boot_hold_report[64];
+static int boot_hold_logs;   // a few log lines per arm, to see why a hold didn't count
 
 static bool boot_armed(void)
 {
@@ -93,8 +95,12 @@ static void check_boot_confirmation(const uint8_t *r, uint8_t len)
     uint64_t until = boot_armed_until_us;
     if (!until || time_us_64() > until) { boot_holding = false; return; }
     if (report_tip_count(r, len) < BOOT_FINGERS) { boot_holding = false; return; }
-    if (boot_holding && !report_fingers_still(boot_hold_report, r, len, BOOT_STILL_TOLERANCE)) boot_holding = false;
+    if (boot_holding && !report_fingers_still(boot_hold_report, r, len, BOOT_STILL_TOLERANCE)) {
+        boot_holding = false;
+        if (boot_hold_logs++ < 6) blog("update hold restarted: fingers moved\r\n");
+    }
     if (!boot_holding) {
+        if (boot_hold_logs++ < 6) blog("update hold started: %d fingers\r\n", report_tip_count(r, len));
         boot_holding = true;
         boot_hold_start = get_absolute_time();
         memcpy(boot_hold_report, r, len > sizeof boot_hold_report ? sizeof boot_hold_report : len);
@@ -328,6 +334,7 @@ static void run_command(const char *line)
 {
     if (strcmp(line, "BOOT") == 0) {
         boot_confirmed = false;
+        boot_hold_logs = 0;
         boot_armed_until_us = time_us_64() + BOOT_ARM_MS * 1000ull;
         blog("update armed (touch paused): hold %d fingers still on the Xeneon Edge for %d s within %d s\r\n", BOOT_FINGERS,
              BOOT_HOLD_MS / 1000, BOOT_ARM_MS / 1000);
@@ -405,6 +412,19 @@ int main(void)
 
         if (time_reached(next_status)) {
             next_status = make_timeout_time_ms(5000);
+            // Self-heal: if the host port gets stuck (seen after the touch controller was replugged while the bridge
+            // was running), every transfer fails at once, in a tight loop. Restart the bridge; its USB-A port stays
+            // powered, so the Xeneon Edge doesn't power-cycle.
+            static uint32_t failed_before;
+            uint32_t failed_now = count_failed;
+            if (failed_now - failed_before > 10000) {
+                blog("host port stuck (%lu failed transfers in 5 s): restarting the bridge\r\n",
+                     (unsigned long)(failed_now - failed_before));
+                sleep_ms(100);
+                watchdog_reboot(0, 0, 10);
+                while (true) tight_loop_contents();
+            }
+            failed_before = failed_now;
             blog("status %s: digitizer %s, lines GP%d/%d=%d%d GP2/3=%d%d, 0x0D %lu, other %lu, fwd %lu, drop %lu, failed %lu, ghost-lifts %lu, mouse %lu, re-switch %lu\r\n",
                  BRIDGE_VERSION, dig_idx != 0xff ? "up" : "down", BRIDGE_HOST_DP_PIN, BRIDGE_HOST_DP_PIN + 1,
                  gpio_get(BRIDGE_HOST_DP_PIN), gpio_get(BRIDGE_HOST_DP_PIN + 1), gpio_get(2), gpio_get(3), (unsigned long)count_0d, (unsigned long)count_other,

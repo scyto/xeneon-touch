@@ -20,7 +20,7 @@ add_executable(xeneon_bridge
 )
 target_include_directories(xeneon_bridge PRIVATE src ../Shared)
 target_compile_definitions(xeneon_bridge PRIVATE PIO_USB_USE_TINYUSB)
-target_link_libraries(xeneon_bridge PRIVATE pico_stdlib pico_multicore pico_util pico_pio_usb tinyusb_device tinyusb_host)
+target_link_libraries(xeneon_bridge PRIVATE pico_stdlib hardware_watchdog pico_multicore pico_util pico_pio_usb tinyusb_device tinyusb_host)
 pico_add_extra_outputs(xeneon_bridge)
 if(DEFINED BRIDGE_HOST_DP_PIN)
   target_compile_definitions(xeneon_bridge PRIVATE BRIDGE_HOST_DP_PIN=${BRIDGE_HOST_DP_PIN})
