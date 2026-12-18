@@ -42,5 +42,13 @@ check(bridgeUpdateAvailable(installed: "v0.2.3", bundled: "dev-89abcde"), "dev a
 check(!bridgeUpdateAvailable(installed: nil, bundled: "v0.2.3"), "no bridge")
 check(!bridgeUpdateAvailable(installed: "v0.2.3", bundled: nil), "no bundled firmware")
 
+// Menu bar icon
+check(menuHealth(.ok, driverNeedsAction: false, touchSupportOff: false, bridgeNeedsAttention: false, dockElsewhere: false) == .ok, "all fine")
+check(menuHealth(.ok, driverNeedsAction: true, touchSupportOff: false, bridgeNeedsAttention: false, dockElsewhere: false) == .attention, "driver update")
+check(menuHealth(.ok, driverNeedsAction: false, touchSupportOff: false, bridgeNeedsAttention: true, dockElsewhere: false) == .attention, "bridge update")
+check(menuHealth(.attention, driverNeedsAction: false, touchSupportOff: false, bridgeNeedsAttention: false, dockElsewhere: false) == .attention, "base attention")
+check(menuHealth(.off, driverNeedsAction: false, touchSupportOff: true, bridgeNeedsAttention: false, dockElsewhere: false) == .off, "nothing connected")
+check(menuHealth(.off, driverNeedsAction: true, touchSupportOff: false, bridgeNeedsAttention: false, dockElsewhere: false) == .attention, "driver to install, nothing connected")
+
 print("app logic: \(failures == 0 ? "ok" : "FAILED")")
 exit(failures == 0 ? 0 : 1)

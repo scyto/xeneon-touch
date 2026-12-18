@@ -197,13 +197,35 @@ final class AppModel {
 struct XeneonTouchApp: App {
     @ObservedObject private var agent = AppModel.shared.agent
     @ObservedObject private var installer = AppModel.shared.installer
+    @ObservedObject private var dock = DockGuard.shared
+    @ObservedObject private var bridge = BridgeUpdater.shared
+
+    // Worst status of the rows in the menu.
+    private var iconHealth: Health {
+        let bridgeAttention: Bool = {
+            if case .failed = bridge.state { return true }
+            return bridge.busy || bridgeUpdateAvailable(installed: agent.bridgeFirmware, bundled: BridgeUpdater.bundledVersion)
+        }()
+        return menuHealth(agent.health, driverNeedsAction: installer.step != .none, touchSupportOff: !agent.featureFlagOn,
+                          bridgeNeedsAttention: bridgeAttention, dockElsewhere: dock.enabled && dock.dockElsewhere)
+    }
+
+    // Menu bar images are monochrome templates unless built as a coloured, non-template image.
+    private func icon(_ h: Health) -> NSImage {
+        let name = h == .ok ? "hand.point.up.left.fill" : h == .attention ? "hand.point.up.left.and.text" : "hand.point.up.left"
+        let base = NSImage(systemSymbolName: name, accessibilityDescription: "Xeneon Touch") ?? NSImage()
+        guard h != .off else { base.isTemplate = true; return base }
+        let color: NSColor = h == .ok ? .systemGreen : .systemOrange
+        let img = base.withSymbolConfiguration(.init(paletteColors: [color])) ?? base
+        img.isTemplate = false
+        return img
+    }
 
     var body: some Scene {
         MenuBarExtra {
             MenuContent(agent: agent, installer: installer)
         } label: {
-            Image(systemName: agent.health == .ok ? "hand.point.up.left.fill"
-                              : agent.health == .attention ? "hand.point.up.left.and.text" : "hand.point.up.left")
+            Image(nsImage: icon(iconHealth))
         }
         .menuBarExtraStyle(.window)
 

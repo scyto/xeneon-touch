@@ -110,3 +110,13 @@ func bridgeUpdateAvailable(installed: String?, bundled: String?) -> Bool {
     if let a = release(installed), let b = release(bundled) { return a.lexicographicallyPrecedes(b) }
     return true
 }
+
+// The menu bar icon's state: the worst of the status rows. Off (grey) only when nothing is connected and nothing else
+// needs doing.
+func menuHealth(_ base: Health, driverNeedsAction: Bool, touchSupportOff: Bool, bridgeNeedsAttention: Bool,
+                dockElsewhere: Bool) -> Health {
+    let other = driverNeedsAction || touchSupportOff || bridgeNeedsAttention || dockElsewhere
+    if base == .attention || (other && base == .ok) { return .attention }
+    if base == .off { return driverNeedsAction ? .attention : .off }
+    return .ok
+}
