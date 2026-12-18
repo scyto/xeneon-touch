@@ -67,6 +67,7 @@ final class TouchTest {
         let m = IOHIDManagerCreate(kCFAllocatorDefault, 0)
         IOHIDManagerSetDeviceMatchingMultiple(m, [
             [kIOHIDVendorIDKey: IOKitLookup.bridge.vid, kIOHIDProductIDKey: IOKitLookup.bridge.pid],
+            [kIOHIDVendorIDKey: IOKitLookup.bridgeLegacy.vid, kIOHIDProductIDKey: IOKitLookup.bridgeLegacy.pid],
             [kIOHIDVendorIDKey: IOKitLookup.controller.vid, kIOHIDProductIDKey: IOKitLookup.controller.pid],
         ] as CFArray)
         // Callbacks run on the main run loop.

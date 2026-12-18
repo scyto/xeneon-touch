@@ -122,7 +122,7 @@ enum Versions {
 
     // The bridge firmware's label, carried in its USB serial number string.
     static func bridgeFirmware() -> String? {
-        let s = IOKitLookup.usbDevice(vid: IOKitLookup.bridge.vid, pid: IOKitLookup.bridge.pid)
+        let s = IOKitLookup.bridgeDevice()
         guard s != 0 else { return nil }
         defer { IOObjectRelease(s) }
         return IOKitLookup.stringProperty(s, "USB Serial Number")
