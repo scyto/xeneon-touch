@@ -74,11 +74,19 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { sparse-checkout: docs/releases }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { path: dist, merge-multiple: true }
       - name: Create release
+        # Created as a draft with its files and notes, then published: on a repo with immutable releases a
+        # published release can't take files or change afterwards. Notes come from docs/releases/<tag>.md if it
+        # exists, otherwise GitHub generates them.
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          PRE=""; [ "$EXPORT_METHOD" != developer-id ] && PRE="--prerelease"
+          NOTES=(--generate-notes)
+          [ -f "docs/releases/$GITHUB_REF_NAME.md" ] && NOTES=(--notes-file "docs/releases/$GITHUB_REF_NAME.md")
           gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.uf2 --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
-            --generate-notes $PRE
+            --verify-tag --draft "${NOTES[@]}"
+          PRE=false; [ "$EXPORT_METHOD" != developer-id ] && PRE=true
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=$PRE
