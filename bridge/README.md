@@ -76,4 +76,5 @@ The USB-A port uses GPIO12 (D+) and GPIO13 (D−). For another board, pass `-DBR
 
 The firmware uses USB ID `1209:5854` from [pid.codes](https://pid.codes) (requested in
 [pidcodes PR 1474](https://github.com/pidcodes/pidcodes.github.com/pull/1474)). Firmware up to v0.2.5 used `CAFE:4E58`,
-TinyUSB's test ID; the app and driver still recognise it, so those bridges keep working and can update from the app.
+TinyUSB's test ID, which other hobby devices share; v0.2.7 and later don't recognise it. A bridge still on that firmware
+needs a manual update (hold BOOT, copy the file).

@@ -71,7 +71,6 @@ final class XeneonAgent: ObservableObject {
             IOKitLookup.userClassMatching("IOHIDEventService", "XeneonTouch"),
             IOKitLookup.userClassMatching("IOHIDEventService", "XeneonTouchMT"),
             IOKitLookup.usbMatching(vid: IOKitLookup.bridge.vid, pid: IOKitLookup.bridge.pid),
-            IOKitLookup.usbMatching(vid: IOKitLookup.bridgeLegacy.vid, pid: IOKitLookup.bridgeLegacy.pid),
             IOKitLookup.usbMatching(vid: IOKitLookup.controller.vid, pid: IOKitLookup.controller.pid),
             IOKitLookup.usbMatching(vid: IOKitLookup.bridgeBootloader.vid, pid: IOKitLookup.bridgeBootloader.pid),
         ]

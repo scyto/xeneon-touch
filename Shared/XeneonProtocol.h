@@ -7,8 +7,6 @@
 // USB devices
 #define XT_BRIDGE_VID            0x1209   // Pico bridge (pid.codes)
 #define XT_BRIDGE_PID            0x5854
-#define XT_BRIDGE_LEGACY_VID     0xCAFE   // bridge firmware up to v0.2.5 (TinyUSB's test ID); still recognised
-#define XT_BRIDGE_LEGACY_PID     0x4E58
 #define XT_CONTROLLER_VID        0x27C0   // Xeneon Edge touch controller ("wch.cn TouchScreen")
 #define XT_CONTROLLER_PID        0x0859
 
