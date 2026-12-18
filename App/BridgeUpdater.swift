@@ -59,6 +59,24 @@ final class BridgeUpdater: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick(firmware, version) }
     }
 
+    // The bridge is already in its bootloader (someone held BOOT, or an earlier update stopped half way): install
+    // straight away. Getting there needed a person, so no hold is asked for.
+    func installNow() {
+        guard !busy, Self.bundledFirmware != nil, let version = Self.bundledVersion else { return }
+        state = .installing
+        DispatchQueue.global().async {
+            let err = Self.install(Self.bundledFirmware!, progress: { _ in })
+            DispatchQueue.main.async {
+                if let err { self.state = .failed(err); return }
+                self.phaseStarted = Date()
+                self.state = .restarting
+                self.timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in   // shared instance
+                    self.tick(Self.bundledFirmware!, version)
+                }
+            }
+        }
+    }
+
     private func tick(_ firmware: URL, _ version: String) {
         switch state {
         case .waitingForHold:
@@ -82,7 +100,8 @@ final class BridgeUpdater: ObservableObject {
             // Allow a few seconds past the window for the drive to mount after a hold that finished at the end.
             let bootloaderUp = IOKitLookup.isPresent(vid: IOKitLookup.bridgeBootloader.vid, pid: IOKitLookup.bridgeBootloader.pid)
             if elapsed > Self.armSeconds + (bootloaderUp ? 15 : 1) {
-                finish(.failed("No five-finger hold seen in time. Touch is back; try again."))
+                finish(.failed(bootloaderUp ? "The bridge is in update mode but the firmware couldn't be installed. Click Install to try again."
+                                            : "No five-finger hold seen in time. Touch is back; try again."))
                 return
             }
             let left = max(0, Int((Self.armSeconds - elapsed).rounded(.up)))

@@ -322,7 +322,14 @@ private struct BridgeUpdateRow: View {
     @ObservedObject var agent: XeneonAgent
     @ObservedObject var bridge = BridgeUpdater.shared
     var body: some View {
-        if bridgeUpdateAvailable(installed: agent.bridgeFirmware, bundled: BridgeUpdater.bundledVersion) || bridge.busy {
+        if agent.touch == .bridgeUpdating && !bridge.busy && BridgeUpdater.bundledVersion != nil {
+            HStack {
+                Button("Install \(BridgeUpdater.bundledVersion ?? "")") { bridge.installNow() }
+                Spacer()
+            }
+            Text("The bridge is in firmware update mode. This installs the firmware bundled with the app.")
+                .font(.caption).foregroundStyle(.secondary)
+        } else if bridgeUpdateAvailable(installed: agent.bridgeFirmware, bundled: BridgeUpdater.bundledVersion) || bridge.busy {
             HStack {
                 Button("Update to \(BridgeUpdater.bundledVersion ?? "")") { bridge.start() }.disabled(bridge.busy)
                 Spacer()

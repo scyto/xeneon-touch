@@ -40,7 +40,7 @@ enum TouchMode: Equatable, CustomStringConvertible {
         case .multiTouch: return "Multi-touch through the Pico bridge"
         case .singleTouch: return "Single touch over the direct cable"
         case .waitingForDisplay: return "Driver waiting for the display ID"
-        case .bridgeUpdating: return "Bridge is in firmware update mode: copy xeneon_bridge.uf2 to the RP2350 drive"
+        case .bridgeUpdating: return "Bridge is in firmware update mode"
         case .none: return "No touch controller connected"
         }
     }
