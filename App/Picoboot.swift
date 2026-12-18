@@ -29,25 +29,49 @@ final class Picoboot {
 
     // The PICOBOOT interface (vendor class) of an RP2350 in its bootloader, if present. The caller releases it.
     // (USB interfaces only match certain key combinations, so look through the bootloader device's children.)
-    static func interfaceService() -> io_service_t {
-        let dev = IOKitLookup.usbDevice(vid: IOKitLookup.bridgeBootloader.vid, pid: IOKitLookup.bridgeBootloader.pid)
-        guard dev != 0 else { return 0 }
-        defer { IOObjectRelease(dev) }
-        var it: io_iterator_t = 0
-        guard IORegistryEntryGetChildIterator(dev, kIOServicePlane, &it) == KERN_SUCCESS else { return 0 }
-        defer { IOObjectRelease(it) }
-        while case let c = IOIteratorNext(it), c != 0 {
-            if IOObjectConformsTo(c, "IOUSBHostInterface") != 0,
-               (IORegistryEntryCreateCFProperty(c, "bInterfaceClass" as CFString, nil, 0)?.takeRetainedValue() as? Int) == 0xFF {
-                return c
+    // excluding: registry entry IDs of bootloader devices to ignore (boards that were already in their bootloader
+    // before this update started, which may not be the bridge).
+    static func interfaceService(excluding: Set<UInt64> = []) -> io_service_t {
+        for dev in bootloaderDevices() {
+            defer { IOObjectRelease(dev) }
+            guard !excluding.contains(entryID(dev)) else { continue }
+            var it: io_iterator_t = 0
+            guard IORegistryEntryGetChildIterator(dev, kIOServicePlane, &it) == KERN_SUCCESS else { continue }
+            defer { IOObjectRelease(it) }
+            while case let c = IOIteratorNext(it), c != 0 {
+                if IOObjectConformsTo(c, "IOUSBHostInterface") != 0,
+                   (IORegistryEntryCreateCFProperty(c, "bInterfaceClass" as CFString, nil, 0)?.takeRetainedValue() as? Int) == 0xFF {
+                    return c
+                }
+                IOObjectRelease(c)
             }
-            IOObjectRelease(c)
         }
         return 0
     }
 
-    init() throws {
-        let s = Self.interfaceService()
+    // Every RP2350 in its bootloader. The caller releases each.
+    static func bootloaderDevices() -> [io_service_t] {
+        var it: io_iterator_t = 0
+        let m = IOKitLookup.usbMatching(vid: IOKitLookup.bridgeBootloader.vid, pid: IOKitLookup.bridgeBootloader.pid)
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, m, &it) == KERN_SUCCESS else { return [] }
+        defer { IOObjectRelease(it) }
+        var out: [io_service_t] = []
+        while case let d = IOIteratorNext(it), d != 0 { out.append(d) }
+        return out
+    }
+
+    static func bootloaderIDs() -> Set<UInt64> {
+        Set(bootloaderDevices().map { d in defer { IOObjectRelease(d) }; return entryID(d) })
+    }
+
+    static func entryID(_ s: io_registry_entry_t) -> UInt64 {
+        var id: UInt64 = 0
+        IORegistryEntryGetRegistryEntryID(s, &id)
+        return id
+    }
+
+    init(excluding: Set<UInt64> = []) throws {
+        let s = Self.interfaceService(excluding: excluding)
         guard s != 0 else { throw Failure.notFound }
         do { iface = try IOUSBHostInterface(__ioService: s, options: [], queue: nil, interestHandler: nil) }
         catch { IOObjectRelease(s); throw Failure.transfer("Opening the bootloader", error) }
