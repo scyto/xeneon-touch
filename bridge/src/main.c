@@ -79,6 +79,7 @@ int bridge_printf(const char *fmt, ...)
 #define BOOT_STILL_TOLERANCE 600   // raw units (of 16383 / 9599): about 90 px across, 45 px down
 static volatile uint64_t boot_armed_until_us;   // 0 = not armed (core 0 sets, core 1 reads)
 static volatile bool boot_confirmed;            // core 1 sets, core 0 acts
+static bool boot_no_drive;                      // UPDATE: bootloader without the USB drive (PICOBOOT only)
 static absolute_time_t boot_hold_start;
 static bool boot_holding;
 static uint8_t boot_hold_report[64];
@@ -328,11 +329,14 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_
     blog("mac set report type %u id 0x%02x len %u (ignored)\r\n", report_type, report_id, bufsize);
 }
 
-// Serial commands, one per line: "BOOT" arms a firmware update (see check_boot_confirmation), "MODE" resends the
-// multi-touch switch. Whole lines only, so stray bytes from something probing the port don't match.
+// Serial commands, one per line. Whole lines only, so stray bytes from something probing the port don't match.
+//   BOOT    arms a firmware update (see check_boot_confirmation); the bootloader shows the RP2350 drive.
+//   UPDATE  the same, but the bootloader shows only its PICOBOOT interface, for the app to install over: no drive.
+//   MODE    resends the multi-touch switch.
 static void run_command(const char *line)
 {
-    if (strcmp(line, "BOOT") == 0) {
+    if (strcmp(line, "BOOT") == 0 || strcmp(line, "UPDATE") == 0) {
+        boot_no_drive = strcmp(line, "UPDATE") == 0;
         boot_confirmed = false;
         boot_hold_logs = 0;
         boot_armed_until_us = time_us_64() + BOOT_ARM_MS * 1000ull;
@@ -387,7 +391,7 @@ int main(void)
         if (boot_confirmed) {
             blog("update confirmed: rebooting into the UF2 bootloader\r\n");
             sleep_ms(50);
-            reset_usb_boot(0, 0);
+            reset_usb_boot(0, boot_no_drive ? 1 : 0);   // 1: disable the mass storage interface
         }
         if (boot_armed_until_us && time_us_64() > boot_armed_until_us) {
             boot_armed_until_us = 0;

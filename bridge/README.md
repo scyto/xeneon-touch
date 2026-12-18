@@ -47,6 +47,8 @@ status: digitizer up, ... 0x0D 1872, other 0, fwd 1872, drop 0, failed 0, ghost-
 | `ghost-lifts` | Times the board lifted fingers after the controller went silent mid-touch |
 | `mouse` / `re-switch` | Controller fell back to mouse mode / times the board switched it back |
 
+The app's Update button sends `UPDATE` instead: the same hold, but the bootloader shows no drive and the app installs over its PICOBOOT interface.
+
 Send `MODE` (a line, like `BOOT`) to resend the multi-touch switch by hand.
 
 ## Behaviour

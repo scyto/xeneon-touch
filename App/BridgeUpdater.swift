@@ -2,11 +2,13 @@ import AppKit
 import IOKit
 import IOKit.serial
 
-// Installs the bridge firmware bundled with the app (issue 7):
-//  1. sends BOOT to the bridge's serial port, which arms an update and pauses touch;
+// Installs the bridge firmware bundled with the app (issues 6 and 7):
+//  1. sends BOOT then UPDATE to the bridge's serial port, which arms an update and pauses touch (firmware before
+//     UPDATE existed only knows BOOT and enters the bootloader with its drive; newer firmware enters it without);
 //  2. asks, on the Xeneon Edge itself, for five fingers held still for 3 s (the bridge sees them, the Mac can't fake
 //     them) within 15 s;
-//  3. copies the firmware onto the RP2350 drive when the bootloader appears;
+//  3. writes the firmware over the bootloader's PICOBOOT interface, verifies it and restarts the board (falls back to
+//     copying onto the RP2350 drive if PICOBOOT fails and a drive is there);
 //  4. waits for the bridge to come back with the new version.
 final class BridgeUpdater: ObservableObject {
     static let shared = BridgeUpdater()
@@ -50,7 +52,7 @@ final class BridgeUpdater: ObservableObject {
             state = .failed("This build of the app has no bridge firmware bundled."); return
         }
         guard let port = Self.bridgeSerialPort() else { state = .failed("Couldn't find the bridge's serial port. Is it connected?"); return }
-        guard Self.write("BOOT\n", to: port) else { state = .failed("Couldn't write to \(port).") ; return }
+        guard Self.write("BOOT\nUPDATE\n", to: port) else { state = .failed("Couldn't write to \(port).") ; return }
         startedAt = Date()
         state = .waitingForHold(secondsLeft: Int(Self.armSeconds))
         prompt.show(onCancel: { [weak self] in self?.finish(.failed("Cancelled. Touch comes back within 15 s.")) })
@@ -60,17 +62,15 @@ final class BridgeUpdater: ObservableObject {
     private func tick(_ firmware: URL, _ version: String) {
         switch state {
         case .waitingForHold:
-            if let volume = Self.bootloaderVolume() {
+            if Picoboot.interfaceService() != 0 || Self.bootloaderVolume() != nil {
                 state = .installing
                 prompt.update("Installing the firmware…", detail: "Don't unplug the bridge.")
                 DispatchQueue.global().async {
-                    let dest = volume.appendingPathComponent(firmware.lastPathComponent)
-                    let err: String? = { do { try FileManager.default.copyItem(at: firmware, to: dest); return nil }
-                                         catch { return error.localizedDescription } }()
+                    let err = Self.install(firmware, progress: { p in
+                        DispatchQueue.main.async { self.prompt.update("Installing the firmware…", detail: "\(Int(p * 100))%  Don't unplug the bridge.") }
+                    })
                     DispatchQueue.main.async {
-                        // The bootloader restarts the board as soon as the file is written; the copy can report an
-                        // error then even though it worked. The version check below decides.
-                        if let err, Self.bootloaderVolume() != nil { self.finish(.failed("Copy failed: \(err)")); return }
+                        if let err { self.finish(.failed(err)); return }
                         self.phaseStarted = Date()
                         self.state = .restarting
                         self.prompt.update("Restarting the bridge…", detail: "")
@@ -97,6 +97,28 @@ final class BridgeUpdater: ObservableObject {
         default:
             break
         }
+    }
+
+    // PICOBOOT first; the drive copy only as a fallback. Returns an error message, or nil on success.
+    private static func install(_ firmware: URL, progress: @escaping (Double) -> Void) -> String? {
+        var picobootError = ""
+        // The interface can take a moment to appear after the bootloader's USB device does.
+        for _ in 0..<20 where Picoboot.interfaceService() == 0 { Thread.sleep(forTimeInterval: 0.25) }
+        do {
+            let pages = try UF2.pages(try Data(contentsOf: firmware))
+            try Picoboot().install(pages, progress: progress)
+            return nil
+        } catch {
+            picobootError = "\(error)"
+        }
+        guard let volume = bootloaderVolume() else { return "Install failed: \(picobootError)" }
+        do {
+            try FileManager.default.copyItem(at: firmware, to: volume.appendingPathComponent(firmware.lastPathComponent))
+        } catch {
+            // The bootloader restarts the board as soon as the file is written, which can surface as an error.
+            if bootloaderVolume() != nil { return "Install failed: \(picobootError); copy failed: \(error.localizedDescription)" }
+        }
+        return nil
     }
 
     private func finish(_ s: State) {

@@ -10,5 +10,5 @@ if [ "$what" != swift ]; then
   ${CC:-cc} -std=c11 -Wall -Wextra -Werror -IShared -Ibridge/src tests/report_logic_test.c -o "$out/report" && "$out/report"
 fi
 if [ "$what" != c ]; then
-  swiftc -import-objc-header Shared/XeneonProtocol.h App/Logic.swift tests/swift/main.swift -o "$out/app" && "$out/app"
+  swiftc -import-objc-header Shared/XeneonProtocol.h App/Logic.swift App/UF2.swift tests/swift/main.swift -o "$out/app" && "$out/app"
 fi

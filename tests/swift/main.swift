@@ -50,5 +50,22 @@ check(menuHealth(.attention, driverNeedsAction: false, touchSupportOff: false, b
 check(menuHealth(.off, driverNeedsAction: false, touchSupportOff: true, bridgeNeedsAttention: false, dockElsewhere: false) == .off, "nothing connected")
 check(menuHealth(.off, driverNeedsAction: true, touchSupportOff: false, bridgeNeedsAttention: false, dockElsewhere: false) == .attention, "driver to install, nothing connected")
 
+// UF2
+func uf2Block(_ addr: UInt32, family: UInt32 = UF2.rp2350ArmS, flags: UInt32 = 0x2000, fill: UInt8 = 0xAB) -> Data {
+    var d = Data(count: 512)
+    func put(_ v: UInt32, _ at: Int) { withUnsafeBytes(of: v.littleEndian) { d.replaceSubrange(at..<(at + 4), with: $0) } }
+    put(0x0A32_4655, 0); put(0x9E5D_5157, 4); put(flags, 8); put(addr, 12); put(256, 16); put(family, 28); put(0x0AB1_6F30, 508)
+    for i in 32..<288 { d[i] = fill }
+    return d
+}
+let uf2File = uf2Block(0x10FF_FF00, family: 0xE48B_FF57, flags: 0xA000) + uf2Block(0x1000_1000, fill: 2) + uf2Block(0x1000_0000, fill: 1) + uf2Block(0x1000_0100)
+let pages = try! UF2.pages(uf2File)
+check(pages.map(\.address) == [0x1000_0000, 0x1000_0100, 0x1000_1000], "skips the absolute block, sorts by address")
+check(pages[0].data == Data(repeating: 1, count: 256), "page data")
+check(UF2.sectors(pages) == [0x1000_0000, 0x1000_1000], "sectors to erase")
+check((try? UF2.pages(Data(count: 100))) == nil, "rejects non-UF2")
+check((try? UF2.pages(uf2Block(0x2000_0000))) == nil, "rejects a block outside flash")
+check((try? UF2.pages(uf2Block(0x1000_0000, family: 0x1234))) == nil, "no pages for another chip")
+
 print("app logic: \(failures == 0 ? "ok" : "FAILED")")
 exit(failures == 0 ? 0 : 1)
