@@ -124,59 +124,6 @@
 			<key>XeneonVersion</key>
 			<string>$(XT_VERSION)</string>
 		</dict>
-		<key>XeneonTouchBridgeLegacy</key>
-		<dict>
-			<key>CFBundleIdentifier</key>
-			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-			<key>CFBundleIdentifierKernel</key>
-			<string>com.apple.iokit.IOHIDFamily</string>
-			<key>IOClass</key>
-			<string>AppleUserHIDEventService</string>
-			<key>IOProbeScore</key>
-			<integer>1000</integer>
-			<key>IOProviderClass</key>
-			<string>IOHIDInterface</string>
-			<key>IOUserClass</key>
-			<string>XeneonTouchMT</string>
-			<key>IOUserServerName</key>
-			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-			<key>IOUserServerOneProcess</key>
-			<true/>
-			<key>PrimaryUsage</key>
-			<integer>4</integer>
-			<key>PrimaryUsagePage</key>
-			<integer>13</integer>
-			<key>ProductID</key>
-			<integer>20056</integer>
-			<key>VendorID</key>
-			<integer>51966</integer>
-			<key>XeneonConfigNubProperties</key>
-			<dict>
-				<key>IOClass</key>
-				<string>IOUserService</string>
-				<key>IOUserClass</key>
-				<string>XeneonConfig</string>
-				<key>UserClientProperties</key>
-				<dict>
-					<key>IOClass</key>
-					<string>IOUserUserClient</string>
-					<key>IOUserClass</key>
-					<string>XeneonConfigUserClient</string>
-					<key>XeneonClientApplicationIdentifier</key>
-					<string>$(DEVELOPMENT_TEAM).com.alexbal.XeneonTouch</string>
-				</dict>
-				<key>XeneonVersion</key>
-				<string>$(XT_VERSION)</string>
-			</dict>
-			<key>XeneonScaleXPermille</key>
-			<integer>1000</integer>
-			<key>XeneonScaleYPermille</key>
-			<integer>1000</integer>
-			<key>XeneonSkipModeSwitch</key>
-			<true/>
-			<key>XeneonVersion</key>
-			<string>$(XT_VERSION)</string>
-		</dict>
 		<key>XeneonTouchMT</key>
 		<dict>
 			<key>CFBundleIdentifier</key>

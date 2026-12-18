@@ -4,9 +4,9 @@ import IOKit
 // Registry lookups shared by the agent, installer, Test Touch and USB reconnect.
 enum IOKitLookup {
     static let bridge = (vid: Int(XT_BRIDGE_VID), pid: Int(XT_BRIDGE_PID))
-    // Bridge firmware up to v0.2.5 used TinyUSB's test ID. Recognised so those bridges keep working and can update.
-    static let bridgeLegacy = (vid: Int(XT_BRIDGE_LEGACY_VID), pid: Int(XT_BRIDGE_LEGACY_PID))
-    static let bridges = [bridge, bridgeLegacy]
+    // Only the bridge's own ID: TinyUSB's test ID (CAFE:4E58, used before v0.2.6) is shared by other hobby devices,
+    // and the app must never treat one of those as the bridge (or update it).
+    static let bridges = [bridge]
     static func isBridge(vid: Int?, pid: Int?) -> Bool { bridges.contains { $0.vid == vid && $0.pid == pid } }
     static func isBridgeVendor(_ vid: Int?) -> Bool { bridges.contains { $0.vid == vid } }
 
