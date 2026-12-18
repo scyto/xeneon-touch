@@ -40,7 +40,7 @@ enum TouchMode: Equatable, CustomStringConvertible {
         case .multiTouch: return "Multi-touch through the Pico bridge"
         case .singleTouch: return "Single touch over the direct cable"
         case .waitingForDisplay: return "Driver waiting for the display ID"
-        case .bridgeUpdating: return "Bridge is in firmware update mode: copy xeneon_bridge.uf2 to the RP2350 drive"
+        case .bridgeUpdating: return "Bridge is in firmware update mode"
         case .none: return "No touch controller connected"
         }
     }
@@ -95,4 +95,28 @@ func installStep(entries: [ExtensionEntry], bundledVersion: String, runningLabel
     if p.bundleVersion != bundledVersion { return (.update, label) }
     if runningLabel != label && controllerPresent { return (.replug, label) }
     return (.none, label)
+}
+
+// Whether to offer the bundled bridge firmware as an update. Release labels (v1.2.3) compare by version; anything
+// else (dev-<sha>) is offered when it differs. A bundle without firmware, or a bridge that doesn't report a
+// version, never offers one.
+func bridgeUpdateAvailable(installed: String?, bundled: String?) -> Bool {
+    guard let installed, let bundled, !installed.isEmpty, !bundled.isEmpty, installed != bundled else { return false }
+    func release(_ s: String) -> [Int]? {
+        guard s.hasPrefix("v") else { return nil }
+        let parts = s.dropFirst().split(separator: ".").map { Int($0) }
+        return parts.count == 3 && !parts.contains(nil) ? parts.map { $0! } : nil
+    }
+    if let a = release(installed), let b = release(bundled) { return a.lexicographicallyPrecedes(b) }
+    return true
+}
+
+// The menu bar icon's state: the worst of the status rows. Off (grey) only when nothing is connected and nothing else
+// needs doing.
+func menuHealth(_ base: Health, driverNeedsAction: Bool, touchSupportOff: Bool, bridgeNeedsAttention: Bool,
+                dockElsewhere: Bool) -> Health {
+    let other = driverNeedsAction || touchSupportOff || bridgeNeedsAttention || dockElsewhere
+    if base == .attention || (other && base == .ok) { return .attention }
+    if base == .off { return driverNeedsAction ? .attention : .off }
+    return .ok
 }

@@ -85,7 +85,9 @@ placeholder EDID; the app recovers it within about 30 seconds.
 3. Connect video over HDMI.
 4. Connect the Xeneon Edge's USB-C cable to the board's USB-A port (with a USB-C to USB-A adapter), then the board's USB-C port to the Mac.
 
-Details, updates and the serial log: [bridge/README.md](bridge/README.md).
+**Updates:** when the app has newer bridge firmware, the menu says so. Click **Update** in Settings, then hold five fingers still on the Xeneon Edge for 3 seconds when it asks. The hold confirms the update in person.
+
+Details, manual updates and the serial log: [bridge/README.md](bridge/README.md).
 
 ## Troubleshooting
 
