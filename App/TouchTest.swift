@@ -30,6 +30,23 @@ final class TouchTest {
         startHID()
     }
 
+    // The Xeneon Edge's rotation in Displays. Raw reports are in the panel's own orientation; macOS rotates clicks,
+    // so the rings must be rotated the same way to line up.
+    private var rotation: Double {
+        guard let id = Self.xeneonScreen()?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return 0 }
+        return CGDisplayRotation(id)
+    }
+
+    // Normalised panel point (top-left origin) to the same point on the screen rotated clockwise by `degrees`.
+    static func rotated(_ p: CGPoint, degrees: Double) -> CGPoint {
+        switch Int(degrees.rounded()) % 360 {
+        case 90: return CGPoint(x: 1 - p.y, y: p.x)
+        case 180: return CGPoint(x: 1 - p.x, y: 1 - p.y)
+        case 270: return CGPoint(x: p.y, y: 1 - p.x)
+        default: return p
+        }
+    }
+
     func close() {
         if let hid { IOHIDManagerClose(hid, 0) }
         hid = nil
@@ -55,7 +72,8 @@ final class TouchTest {
         // Callbacks run on the main run loop.
         IOHIDManagerRegisterInputReportCallback(m, { ctx, _, _, _, _, r, len in
             guard let ctx, let now = TouchTest.fingers(r, len) else { return }
-            Unmanaged<TouchTest>.fromOpaque(ctx).takeUnretainedValue().view?.setRaw(now)
+            let me = Unmanaged<TouchTest>.fromOpaque(ctx).takeUnretainedValue()
+            me.view?.setRaw(now.mapValues { TouchTest.rotated($0, degrees: me.rotation) })
         }, Unmanaged.passUnretained(self).toOpaque())
         IOHIDManagerScheduleWithRunLoop(m, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
         IOHIDManagerOpen(m, 0)

@@ -1,6 +1,6 @@
 name: Dev build
 
-# Every push to dev publishes a rolling pre-release tagged "dev-build" (not "dev", which would clash with the branch), labelled with the commit (dev-<sha>).
+# Every push to dev replaces a draft release "dev-build" (visible to maintainers on the Releases page), labelled with the commit (dev-<sha>).
 # Same pipeline as Release: firmware on GitHub Linux, app and driver signed on the self-hosted Mac.
 
 on:
@@ -9,6 +9,9 @@ on:
     paths-ignore: ['**.md', 'docs/**', 'LICENSE', 'THIRD_PARTY_NOTICES.txt']
 
 concurrency: { group: dev-build, cancel-in-progress: true }
+
+permissions:
+  contents: read
 
 jobs:
   firmware:
@@ -39,21 +42,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { path: dist, merge-multiple: true }
-      - name: Update the rolling dev pre-release
+      - name: Replace the dev build draft
+        # A draft release: visible to maintainers only, never published, so it stays editable on a repo with
+        # immutable releases (published releases can't change their files or move their tag).
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           SHA=${GITHUB_SHA::7}
           R="$GITHUB_REPOSITORY"
-          TITLE="Dev build dev-$SHA"
-          NOTES="Latest dev branch build (dev-$SHA). Development-signed; for testing."
-          if gh release view dev-build --repo "$R" >/dev/null 2>&1; then
-            # Move the tag, swap the files, then drop files from the previous build. The release is never missing.
-            gh api -X PATCH "repos/$R/git/refs/tags/dev-build" -f sha="$GITHUB_SHA" -F force=true >/dev/null
-            gh release upload dev-build dist/*.zip dist/*.uf2 --repo "$R" --clobber
-            for a in $(gh release view dev-build --repo "$R" --json assets --jq '.assets[].name'); do
-              [ -e "dist/$a" ] || gh release delete-asset dev-build "$a" --repo "$R" --yes
-            done
-            gh release edit dev-build --repo "$R" --title "$TITLE" --notes "$NOTES" --prerelease
-          else
-            gh release create dev-build dist/*.zip dist/*.uf2 --repo "$R" --target "$GITHUB_SHA" --prerelease --title "$TITLE" --notes "$NOTES"
-          fi
+          # --cleanup-tag: a draft has no tag of its own, but drop any leftover dev-build tag so it can't point at
+          # older code than the files.
+          gh release delete dev-build --repo "$R" --yes --cleanup-tag 2>/dev/null || true
+          gh api -X DELETE "repos/$R/git/refs/tags/dev-build" 2>/dev/null || true
+          gh release create dev-build dist/*.zip dist/*.uf2 --repo "$R" --draft --target "$GITHUB_SHA" \
+            --title "Dev build dev-$SHA" --notes "Latest dev branch build (dev-$SHA). Development-signed; for testing."

@@ -339,6 +339,7 @@ static void run_command(const char *line)
         boot_no_drive = strcmp(line, "UPDATE") == 0;
         boot_confirmed = false;
         boot_hold_logs = 0;
+        boot_holding = false;   // a hold left over from an earlier window must not count (read on core 1, set before arming)
         boot_armed_until_us = time_us_64() + BOOT_ARM_MS * 1000ull;
         blog("update armed (touch paused): hold %d fingers still on the Xeneon Edge for %d s within %d s\r\n", BOOT_FINGERS,
              BOOT_HOLD_MS / 1000, BOOT_ARM_MS / 1000);

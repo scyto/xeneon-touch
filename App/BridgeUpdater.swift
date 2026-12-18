@@ -45,6 +45,7 @@ final class BridgeUpdater: ObservableObject {
     private var startedAt = Date()
     private var phaseStarted = Date()
     private let prompt = HoldPrompt()
+    private var existingBootloaders: Set<UInt64> = []   // boards already in their bootloader: never written to
 
     func start() {
         guard !busy else { return }
@@ -53,19 +54,28 @@ final class BridgeUpdater: ObservableObject {
         }
         guard let port = Self.bridgeSerialPort() else { state = .failed("Couldn't find the bridge's serial port. Is it connected?"); return }
         guard Self.write("BOOT\nUPDATE\n", to: port) else { state = .failed("Couldn't write to \(port).") ; return }
+        // Anything already in its bootloader now isn't the bridge's response to this update; ignore it.
+        existingBootloaders = Picoboot.bootloaderIDs()
         startedAt = Date()
         state = .waitingForHold(secondsLeft: Int(Self.armSeconds))
-        prompt.show(onCancel: { [weak self] in self?.finish(.failed("Cancelled. Touch comes back within 15 s.")) })
+        prompt.show(onCancel: { [weak self] in
+            guard let self, case .waitingForHold = self.state else { return }   // never stop half way through flashing
+            self.finish(.failed("Cancelled. Touch comes back within 15 s."))
+        })
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick(firmware, version) }
     }
 
     // The bridge is already in its bootloader (someone held BOOT, or an earlier update stopped half way): install
     // straight away. Getting there needed a person, so no hold is asked for.
+    // Offered only when exactly one board is in its bootloader and the bridge isn't connected as itself, so the
+    // board in update mode is the bridge.
+    static var canInstallNow: Bool { Picoboot.bootloaderIDs().count == 1 && !IOKitLookup.bridgePresent && bundledVersion != nil }
+
     func installNow() {
-        guard !busy, Self.bundledFirmware != nil, let version = Self.bundledVersion else { return }
+        guard !busy, Self.canInstallNow, Self.bundledFirmware != nil, let version = Self.bundledVersion else { return }
         state = .installing
         DispatchQueue.global().async {
-            let err = Self.install(Self.bundledFirmware!, progress: { _ in })
+            let err = Self.install(Self.bundledFirmware!, excluding: [], progress: { _ in })
             DispatchQueue.main.async {
                 if let err { self.state = .failed(err); return }
                 self.phaseStarted = Date()
@@ -80,11 +90,13 @@ final class BridgeUpdater: ObservableObject {
     private func tick(_ firmware: URL, _ version: String) {
         switch state {
         case .waitingForHold:
-            if Self.picobootPresent() || Self.bootloaderVolume() != nil {
+            let excluded = existingBootloaders
+            if Self.picobootPresent(excluding: excluded) || (excluded.isEmpty && Self.bootloaderVolume() != nil) {
                 state = .installing
                 prompt.update("Installing the firmware…", detail: "Don't unplug the bridge.")
+                prompt.setCancelEnabled(false)
                 DispatchQueue.global().async {
-                    let err = Self.install(firmware, progress: { p in
+                    let err = Self.install(firmware, excluding: excluded, progress: { p in
                         DispatchQueue.main.async { self.prompt.update("Installing the firmware…", detail: "\(Int(p * 100))%  Don't unplug the bridge.") }
                     })
                     DispatchQueue.main.async {
@@ -98,7 +110,7 @@ final class BridgeUpdater: ObservableObject {
             }
             let elapsed = Date().timeIntervalSince(startedAt)
             // Allow a few seconds past the window for the drive to mount after a hold that finished at the end.
-            let bootloaderUp = IOKitLookup.isPresent(vid: IOKitLookup.bridgeBootloader.vid, pid: IOKitLookup.bridgeBootloader.pid)
+            let bootloaderUp = !Picoboot.bootloaderIDs().subtracting(existingBootloaders).isEmpty
             if elapsed > Self.armSeconds + (bootloaderUp ? 15 : 1) {
                 finish(.failed(bootloaderUp ? "The bridge is in update mode but the firmware couldn't be installed. Click Install to try again."
                                             : "No five-finger hold seen in time. Touch is back; try again."))
@@ -118,25 +130,27 @@ final class BridgeUpdater: ObservableObject {
         }
     }
 
-    static func picobootPresent() -> Bool {
-        let s = Picoboot.interfaceService()
+    static func picobootPresent(excluding: Set<UInt64> = []) -> Bool {
+        let s = Picoboot.interfaceService(excluding: excluding)
         if s != 0 { IOObjectRelease(s) }
         return s != 0
     }
 
     // PICOBOOT first; the drive copy only as a fallback. Returns an error message, or nil on success.
-    private static func install(_ firmware: URL, progress: @escaping (Double) -> Void) -> String? {
+    private static func install(_ firmware: URL, excluding: Set<UInt64>, progress: @escaping (Double) -> Void) -> String? {
         var picobootError = ""
         // The interface can take a moment to appear after the bootloader's USB device does.
-        for _ in 0..<20 where !picobootPresent() { Thread.sleep(forTimeInterval: 0.25) }
+        for _ in 0..<20 where !picobootPresent(excluding: excluding) { Thread.sleep(forTimeInterval: 0.25) }
         do {
             let pages = try UF2.pages(try Data(contentsOf: firmware))
-            try Picoboot().install(pages, progress: progress)
+            try Picoboot(excluding: excluding).install(pages, progress: progress)
             return nil
         } catch {
             picobootError = "\(error)"
         }
-        guard let volume = bootloaderVolume() else { return "Install failed: \(picobootError)" }
+        // The drive can't be tied to a particular board, so only fall back to it when no other board was in its
+        // bootloader before the update started.
+        guard excluding.isEmpty, let volume = bootloaderVolume() else { return "Install failed: \(picobootError)" }
         do {
             try FileManager.default.copyItem(at: firmware, to: volume.appendingPathComponent(firmware.lastPathComponent))
         } catch {
@@ -197,6 +211,7 @@ private final class HoldPrompt {
     private var title = NSTextField(labelWithString: "")
     private var detail = NSTextField(labelWithString: "")
     private var onCancel: (() -> Void)?
+    private var cancelButton: NSButton?
 
     func show(onCancel: @escaping () -> Void) {
         self.onCancel = onCancel
@@ -209,6 +224,7 @@ private final class HoldPrompt {
         title.font = .systemFont(ofSize: 34, weight: .semibold); title.textColor = .white; title.alignment = .center
         detail.font = .systemFont(ofSize: 20); detail.textColor = .lightGray; detail.alignment = .center
         let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelled))
+        cancelButton = cancel
         let stack = NSStackView(views: [title, detail, cancel])
         stack.orientation = .vertical; stack.spacing = 18
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -222,6 +238,8 @@ private final class HoldPrompt {
     }
 
     func update(_ t: String, detail d: String) { title.stringValue = t; detail.stringValue = d }
+    // Once flashing starts, stopping half way would leave the bridge without firmware.
+    func setCancelEnabled(_ on: Bool) { cancelButton?.isHidden = !on }
     func close() { window?.orderOut(nil); window = nil }
     @objc private func cancelled() { onCancel?() }
 }

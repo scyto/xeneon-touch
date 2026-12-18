@@ -6,9 +6,13 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 what=${1:-all}
 if [ "$what" != swift ]; then
-  ${CXX:-c++} -std=c++17 -Wall -Wextra -Werror -IShared -IDriver tests/touch_logic_test.cpp -o "$out/touch" && "$out/touch"
-  ${CC:-cc} -std=c11 -Wall -Wextra -Werror -IShared -Ibridge/src tests/report_logic_test.c -o "$out/report" && "$out/report"
+  # One command per line: set -e ignores a failure on the left of &&.
+  ${CXX:-c++} -std=c++17 -Wall -Wextra -Werror -IShared -IDriver tests/touch_logic_test.cpp -o "$out/touch"
+  "$out/touch"
+  ${CC:-cc} -std=c11 -Wall -Wextra -Werror -IShared -Ibridge/src tests/report_logic_test.c -o "$out/report"
+  "$out/report"
 fi
 if [ "$what" != c ]; then
-  swiftc -import-objc-header Shared/XeneonProtocol.h App/Logic.swift App/UF2.swift tests/swift/main.swift -o "$out/app" && "$out/app"
+  swiftc -import-objc-header Shared/XeneonProtocol.h App/Logic.swift App/UF2.swift tests/swift/main.swift -o "$out/app"
+  "$out/app"
 fi

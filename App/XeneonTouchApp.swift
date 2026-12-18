@@ -322,7 +322,7 @@ private struct BridgeUpdateRow: View {
     @ObservedObject var agent: XeneonAgent
     @ObservedObject var bridge = BridgeUpdater.shared
     var body: some View {
-        if agent.touch == .bridgeUpdating && !bridge.busy && BridgeUpdater.bundledVersion != nil {
+        if agent.touch == .bridgeUpdating && !bridge.busy && BridgeUpdater.canInstallNow {
             HStack {
                 Button("Install \(BridgeUpdater.bundledVersion ?? "")") { bridge.installNow() }
                 Spacer()
