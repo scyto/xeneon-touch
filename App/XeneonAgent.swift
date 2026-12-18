@@ -71,6 +71,7 @@ final class XeneonAgent: ObservableObject {
             IOKitLookup.userClassMatching("IOHIDEventService", "XeneonTouch"),
             IOKitLookup.userClassMatching("IOHIDEventService", "XeneonTouchMT"),
             IOKitLookup.usbMatching(vid: IOKitLookup.bridge.vid, pid: IOKitLookup.bridge.pid),
+            IOKitLookup.usbMatching(vid: IOKitLookup.bridgeLegacy.vid, pid: IOKitLookup.bridgeLegacy.pid),
             IOKitLookup.usbMatching(vid: IOKitLookup.controller.vid, pid: IOKitLookup.controller.pid),
             IOKitLookup.usbMatching(vid: IOKitLookup.bridgeBootloader.vid, pid: IOKitLookup.bridgeBootloader.pid),
         ]
@@ -180,7 +181,7 @@ final class XeneonAgent: ObservableObject {
             // VendorID lives on the HID interface above the service: search the parents.
             let vid = IORegistryEntrySearchCFProperty(s, kIOServicePlane, "VendorID" as CFString, nil,
                                                       IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)) as? Int
-            if !hasUUID { waiting = true } else if vid == IOKitLookup.bridge.vid { bridge = true } else if cls == "XeneonTouch" { direct = true }
+            if !hasUUID { waiting = true } else if IOKitLookup.isBridgeVendor(vid) { bridge = true } else if cls == "XeneonTouch" { direct = true }
         }
         if IOKitLookup.isPresent(vid: IOKitLookup.bridgeBootloader.vid, pid: IOKitLookup.bridgeBootloader.pid) { return .bridgeUpdating }
         if bridge { return .multiTouch }

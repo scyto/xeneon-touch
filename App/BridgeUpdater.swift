@@ -177,7 +177,7 @@ final class BridgeUpdater: ObservableObject {
             let opts = IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)
             let vid = IORegistryEntrySearchCFProperty(s, kIOServicePlane, "idVendor" as CFString, nil, opts) as? Int
             let pid = IORegistryEntrySearchCFProperty(s, kIOServicePlane, "idProduct" as CFString, nil, opts) as? Int
-            guard vid == IOKitLookup.bridge.vid, pid == IOKitLookup.bridge.pid else { continue }
+            guard IOKitLookup.isBridge(vid: vid, pid: pid) else { continue }
             if let path = IOKitLookup.stringProperty(s, kIOCalloutDeviceKey) { return path }
         }
         return nil

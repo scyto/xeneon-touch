@@ -1,6 +1,6 @@
 // Multi-touch demo for the Xeneon Edge. Opens a full-screen window on the Xeneon and draws every finger:
 //  - filled dots: fingers as macOS delivers them to apps (AppKit NSTouch, direct touches)
-//  - rings: raw fingers straight from the bridge's HID reports (CAFE:4E58, report 0x0D), for comparison
+//  - rings: raw fingers straight from the bridge's HID reports (1209:5854, or CAFE:4E58 before v0.2.6; report 0x0D), for comparison
 // Quit with Cmd-Q or by clicking the "Quit" label.
 import AppKit
 import IOKit.hid
@@ -77,7 +77,8 @@ final class TouchView: NSView {
 // Raw HID from the bridge
 var view: TouchView!
 let hid = IOHIDManagerCreate(kCFAllocatorDefault, 0)
-IOHIDManagerSetDeviceMatching(hid, [kIOHIDVendorIDKey: 0xCAFE, kIOHIDProductIDKey: 0x4E58] as CFDictionary)
+IOHIDManagerSetDeviceMatchingMultiple(hid, [[kIOHIDVendorIDKey: 0x1209, kIOHIDProductIDKey: 0x5854],
+                                             [kIOHIDVendorIDKey: 0xCAFE, kIOHIDProductIDKey: 0x4E58]] as CFArray)
 IOHIDManagerOpen(hid, 0)
 let buf = UnsafeMutablePointer<UInt8>.allocate(capacity: 64)
 if let devs = IOHIDManagerCopyDevices(hid) as? Set<IOHIDDevice> {
