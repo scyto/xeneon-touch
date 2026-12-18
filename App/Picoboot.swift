@@ -27,13 +27,23 @@ final class Picoboot {
     private let pipeIn: IOUSBHostPipe
     private var token: UInt32 = 1
 
-    // The PICOBOOT interface (vendor class) of an RP2350 in its bootloader, if present.
+    // The PICOBOOT interface (vendor class) of an RP2350 in its bootloader, if present. The caller releases it.
+    // (USB interfaces only match certain key combinations, so look through the bootloader device's children.)
     static func interfaceService() -> io_service_t {
-        let m = IOServiceMatching("IOUSBHostInterface") as NSMutableDictionary
-        m["idVendor"] = IOKitLookup.bridgeBootloader.vid
-        m["idProduct"] = IOKitLookup.bridgeBootloader.pid
-        m["bInterfaceClass"] = 0xFF
-        return IOServiceGetMatchingService(kIOMainPortDefault, m)
+        let dev = IOKitLookup.usbDevice(vid: IOKitLookup.bridgeBootloader.vid, pid: IOKitLookup.bridgeBootloader.pid)
+        guard dev != 0 else { return 0 }
+        defer { IOObjectRelease(dev) }
+        var it: io_iterator_t = 0
+        guard IORegistryEntryGetChildIterator(dev, kIOServicePlane, &it) == KERN_SUCCESS else { return 0 }
+        defer { IOObjectRelease(it) }
+        while case let c = IOIteratorNext(it), c != 0 {
+            if IOObjectConformsTo(c, "IOUSBHostInterface") != 0,
+               (IORegistryEntryCreateCFProperty(c, "bInterfaceClass" as CFString, nil, 0)?.takeRetainedValue() as? Int) == 0xFF {
+                return c
+            }
+            IOObjectRelease(c)
+        }
+        return 0
     }
 
     init() throws {

@@ -62,7 +62,7 @@ final class BridgeUpdater: ObservableObject {
     private func tick(_ firmware: URL, _ version: String) {
         switch state {
         case .waitingForHold:
-            if Picoboot.interfaceService() != 0 || Self.bootloaderVolume() != nil {
+            if Self.picobootPresent() || Self.bootloaderVolume() != nil {
                 state = .installing
                 prompt.update("Installing the firmware…", detail: "Don't unplug the bridge.")
                 DispatchQueue.global().async {
@@ -99,11 +99,17 @@ final class BridgeUpdater: ObservableObject {
         }
     }
 
+    static func picobootPresent() -> Bool {
+        let s = Picoboot.interfaceService()
+        if s != 0 { IOObjectRelease(s) }
+        return s != 0
+    }
+
     // PICOBOOT first; the drive copy only as a fallback. Returns an error message, or nil on success.
     private static func install(_ firmware: URL, progress: @escaping (Double) -> Void) -> String? {
         var picobootError = ""
         // The interface can take a moment to appear after the bootloader's USB device does.
-        for _ in 0..<20 where Picoboot.interfaceService() == 0 { Thread.sleep(forTimeInterval: 0.25) }
+        for _ in 0..<20 where !picobootPresent() { Thread.sleep(forTimeInterval: 0.25) }
         do {
             let pages = try UF2.pages(try Data(contentsOf: firmware))
             try Picoboot().install(pages, progress: progress)
