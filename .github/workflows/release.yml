@@ -15,6 +15,9 @@ on:
 env:
   EXPORT_METHOD: debugging     # development signing; becomes developer-id once Apple approves the DriverKit entitlements
 
+permissions:
+  contents: read
+
 jobs:
   on-main:
     name: Tag is on main

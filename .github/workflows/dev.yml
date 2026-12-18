@@ -10,6 +10,9 @@ on:
 
 concurrency: { group: dev-build, cancel-in-progress: true }
 
+permissions:
+  contents: read
+
 jobs:
   firmware:
     uses: ./.github/workflows/firmware.yml
