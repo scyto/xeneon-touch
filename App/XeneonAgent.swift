@@ -301,14 +301,16 @@ final class XeneonAgent: ObservableObject {
 
 @_silgen_name("IOAVServiceCreateWithService")
 private func IOAVServiceCreateWithService(_ allocator: CFAllocator?, _ service: io_service_t) -> Unmanaged<CFTypeRef>?
-@_silgen_name("IOAVServiceCopyEDID")
-private func IOAVServiceCopyEDID(_ service: CFTypeRef, _ edid: UnsafeMutablePointer<Unmanaged<CFData>?>) -> IOReturn
 @_silgen_name("IOAVServiceWriteI2C")
 private func IOAVServiceWriteI2C(_ service: CFTypeRef, _ chip: UInt32, _ offset: UInt32, _ buf: UnsafePointer<UInt8>, _ len: UInt32) -> IOReturn
 
 enum DDC {
-    // External displays' AV services whose EDID has the given vendor/product codes, with their registry paths.
+    // External displays' AV services for the display with the given vendor/product codes, with their registry paths.
+    // The display is identified from the registry (its framebuffer's IOMFBUUID starts with the EDID vendor and product
+    // codes), so only the matching display's AV service is ever opened, never another monitor's.
     static func services(vendor: UInt32, product: UInt32) -> [(av: CFTypeRef, path: String)] {
+        let want = String(format: "%04X%02X%02X", vendor, product & 0xFF, product >> 8)
+        let ids = framebufferIDs()
         var it: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceNameMatching("DCPAVServiceProxy"), &it) == KERN_SUCCESS else { return [] }
         defer { IOObjectRelease(it) }
@@ -316,16 +318,40 @@ enum DDC {
         while case let s = IOIteratorNext(it), s != 0 {
             defer { IOObjectRelease(s) }
             guard IOKitLookup.stringProperty(s, "Location") == "External",
+                  let ctl = controllerName(s), ids[ctl]?.uppercased().hasPrefix(want) == true,
                   let av = IOAVServiceCreateWithService(nil, s)?.takeRetainedValue() else { continue }
-            var edid: Unmanaged<CFData>?
-            guard IOAVServiceCopyEDID(av, &edid) == kIOReturnSuccess, let data = edid?.takeRetainedValue() as Data?,
-                  data.count >= 12 else { continue }
-            let v = UInt32(data[8]) << 8 | UInt32(data[9])
-            let p = UInt32(data[10]) | UInt32(data[11]) << 8
-            guard v == vendor && p == product else { continue }
             var path = [CChar](repeating: 0, count: 512)
             IORegistryEntryGetPath(s, kIOServicePlane, &path)
             out.append((av, String(cString: path)))
+        }
+        return out
+    }
+
+    // The display controller ("dispext2") an AV service belongs to: its parent is named like "dispext2:dcpav-service-epic:0".
+    private static func controllerName(_ s: io_service_t) -> String? {
+        var parent: io_registry_entry_t = 0
+        guard IORegistryEntryGetParentEntry(s, kIOServicePlane, &parent) == KERN_SUCCESS else { return nil }
+        defer { IOObjectRelease(parent) }
+        var n = [CChar](repeating: 0, count: 128)
+        IORegistryEntryGetName(parent, &n)
+        let name = String(cString: n)
+        return name.contains(":") ? String(name.split(separator: ":")[0]) : nil
+    }
+
+    // Display controller name -> IOMFBUUID of the display on it, from each framebuffer's registry path ("…/dispext2@…/…").
+    private static func framebufferIDs() -> [String: String] {
+        var it: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOMobileFramebufferShim"), &it) == KERN_SUCCESS else { return [:] }
+        defer { IOObjectRelease(it) }
+        var out: [String: String] = [:]
+        while case let s = IOIteratorNext(it), s != 0 {
+            defer { IOObjectRelease(s) }
+            guard let uuid = IOKitLookup.stringProperty(s, "IOMFBUUID") else { continue }
+            var path = [CChar](repeating: 0, count: 512)
+            IORegistryEntryGetPath(s, kIOServicePlane, &path)
+            for part in String(cString: path).split(separator: "/") where part.hasPrefix("disp") {
+                out[String(part.split(separator: "@")[0])] = uuid
+            }
         }
         return out
     }
