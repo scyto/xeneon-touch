@@ -138,8 +138,9 @@ final class DockGuard: ObservableObject {
     // The Dock's own window spans the display the Dock is on.
     static func dockOnOtherDisplay() -> Bool {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        // Window names need Screen Recording permission, so match on owner and layer only: the Dock's one window at
+        // layer 20 is the Dock itself.
         for w in list where (w[kCGWindowOwnerName as String] as? String) == "Dock"
-                         && (w[kCGWindowName as String] as? String) == "Dock"
                          && (w[kCGWindowLayer as String] as? Int) == 20 {
             guard let b = w[kCGWindowBounds as String] as? [String: Any],
                   let r = CGRect(dictionaryRepresentation: b as CFDictionary) else { continue }
