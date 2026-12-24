@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 // Decisions with no system calls, so tests/swift can check them. Constants come from Shared/XeneonProtocol.h.
 
@@ -119,4 +120,64 @@ func menuHealth(_ base: Health, driverNeedsAction: Bool, touchSupportOff: Bool, 
     if base == .attention || (other && base == .ok) { return .attention }
     if base == .off { return driverNeedsAction ? .attention : .off }
     return .ok
+}
+
+// MARK: - Dock guard
+
+// The widest stretch of the main display's bottom edge with no display directly below it (Cocoa coordinates), or nil
+// if none is at least `minWidth` wide. A display counts as below when its top edge meets the main display's bottom
+// edge and it overlaps horizontally.
+func freeBottomEdge(main f: CGRect, others: [CGRect], minWidth: CGFloat = 40) -> ClosedRange<CGFloat>? {
+    let below = others.filter { abs($0.maxY - f.minY) < 2 && $0.maxX > f.minX && $0.minX < f.maxX }
+        .map { max($0.minX, f.minX)...min($0.maxX, f.maxX) }
+        .sorted { $0.lowerBound < $1.lowerBound }
+    var best: ClosedRange<CGFloat>? = nil, x = f.minX
+    for r in below + [f.maxX...f.maxX] {
+        if r.lowerBound - x > (best.map { $0.upperBound - $0.lowerBound } ?? 0) { best = x...r.lowerBound }
+        x = max(x, r.upperBound)
+    }
+    guard let b = best, b.upperBound - b.lowerBound >= minWidth else { return nil }
+    return b
+}
+
+// Whether to bring the Dock back now. Right after the displays come back (close watch) it acts even while the mouse
+// moves, never while a button is held; otherwise only once the mouse is idle. Retries are spaced out and stop after
+// `maxFailures` attempts that left the Dock where it was, until the next wake, display change or toggle.
+struct DockReturnState {
+    var dockElsewhere: Bool
+    var dockAtBottom: Bool
+    var secondsSinceLastTry: Double
+    var closeWatch: Bool
+    var buttonHeld: Bool
+    var mouseIdle: Bool
+    var failures: Int
+}
+
+func shouldBringDockBack(_ s: DockReturnState, retryGap: Double = 10, maxFailures: Int = 3) -> Bool {
+    guard s.dockElsewhere, s.dockAtBottom, s.failures < maxFailures, s.secondsSinceLastTry > retryGap else { return false }
+    return s.closeWatch ? !s.buttonHeld : s.mouseIdle
+}
+
+// MARK: - Display registry names
+
+// A framebuffer's IOMFBUUID starts with the EDID vendor code and the byte-swapped product code ("0E5800ED" for vendor
+// 0E58, product ED00).
+func displayIDPrefix(vendor: UInt32, product: UInt32) -> String {
+    String(format: "%04X%02X%02X", vendor & 0xFFFF, product & 0xFF, (product >> 8) & 0xFF)
+}
+
+// "dispext2:dcpav-service-epic:0" -> "dispext2"
+func controllerName(fromServiceParent name: String) -> String? {
+    guard let head = name.split(separator: ":").first, head.hasPrefix("disp"), name.contains(":") else { return nil }
+    return String(head)
+}
+
+// ".../dispext2@0/.../IOMobileFramebufferShim" -> "dispext2": the first path component that is a display controller
+// node ("disp0@…" or "dispextN@…").
+func controllerName(fromRegistryPath path: String) -> String? {
+    for part in path.split(separator: "/") {
+        let name = part.split(separator: "@").first.map(String.init) ?? ""
+        if part.contains("@"), name == "disp0" || (name.hasPrefix("dispext") && Int(name.dropFirst(7)) != nil) { return name }
+    }
+    return nil
 }

@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import ColorSync
 import IOKit
+import os
 import ServiceManagement
 
 // Keeps the driver configured for whichever Xeneon Edge is connected:
@@ -178,9 +179,10 @@ final class XeneonAgent: ObservableObject {
             let props = IORegistryEntryCreateCFProperty(s, "HIDEventServiceProperties" as CFString, nil, 0)?.takeRetainedValue() as? [String: Any]
             let hasUUID = props?["displayUUID"] != nil || IORegistryEntryCreateCFProperty(s, "displayUUID" as CFString, nil, 0) != nil
             // VendorID lives on the HID interface above the service: search the parents.
-            let vid = IORegistryEntrySearchCFProperty(s, kIOServicePlane, "VendorID" as CFString, nil,
-                                                      IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)) as? Int
-            if !hasUUID { waiting = true } else if IOKitLookup.isBridgeVendor(vid) { bridge = true } else if cls == "XeneonTouch" { direct = true }
+            let opts = IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)
+            let vid = IORegistryEntrySearchCFProperty(s, kIOServicePlane, "VendorID" as CFString, nil, opts) as? Int
+            let pid = IORegistryEntrySearchCFProperty(s, kIOServicePlane, "ProductID" as CFString, nil, opts) as? Int
+            if !hasUUID { waiting = true } else if IOKitLookup.isBridge(vid: vid, pid: pid) { bridge = true } else if cls == "XeneonTouch" { direct = true }
         }
         if IOKitLookup.isPresent(vid: IOKitLookup.bridgeBootloader.vid, pid: IOKitLookup.bridgeBootloader.pid) { return .bridgeUpdating }
         if bridge { return .multiTouch }
@@ -317,7 +319,7 @@ enum DDC {
     // The display is identified from the registry (its framebuffer's IOMFBUUID starts with the EDID vendor and product
     // codes), so only the matching display's AV service is ever opened, never another monitor's.
     static func services(vendor: UInt32, product: UInt32) -> [(av: CFTypeRef, path: String)] {
-        let want = String(format: "%04X%02X%02X", vendor, product & 0xFF, product >> 8)
+        let want = displayIDPrefix(vendor: vendor, product: product)
         let ids = framebufferIDs()
         var it: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceNameMatching("DCPAVServiceProxy"), &it) == KERN_SUCCESS else { return [] }
@@ -332,8 +334,14 @@ enum DDC {
             IORegistryEntryGetPath(s, kIOServicePlane, &path)
             out.append((av, String(cString: path)))
         }
+        if out.isEmpty && !loggedNoMatch.contains(want) {
+            loggedNoMatch.insert(want)
+            os_log("No display connection matched IOMFBUUID prefix %{public}@ (controllers seen: %{public}@)",
+                   want, ids.map { "\($0.key)=\($0.value.prefix(8))" }.sorted().joined(separator: ", "))
+        }
         return out
     }
+    private static var loggedNoMatch: Set<String> = []
 
     // The display controller ("dispext2") an AV service belongs to: its parent is named like "dispext2:dcpav-service-epic:0".
     private static func controllerName(_ s: io_service_t) -> String? {
@@ -342,8 +350,7 @@ enum DDC {
         defer { IOObjectRelease(parent) }
         var n = [CChar](repeating: 0, count: 128)
         IORegistryEntryGetName(parent, &n)
-        let name = String(cString: n)
-        return name.contains(":") ? String(name.split(separator: ":")[0]) : nil
+        return XeneonTouch.controllerName(fromServiceParent: String(cString: n))
     }
 
     // Display controller name -> IOMFBUUID of the display on it, from each framebuffer's registry path ("…/dispext2@…/…").
@@ -357,9 +364,7 @@ enum DDC {
             guard let uuid = IOKitLookup.stringProperty(s, "IOMFBUUID") else { continue }
             var path = [CChar](repeating: 0, count: 512)
             IORegistryEntryGetPath(s, kIOServicePlane, &path)
-            for part in String(cString: path).split(separator: "/") where part.hasPrefix("disp") {
-                out[String(part.split(separator: "@")[0])] = uuid
-            }
+            if let ctl = XeneonTouch.controllerName(fromRegistryPath: String(cString: path)) { out[ctl] = uuid }
         }
         return out
     }

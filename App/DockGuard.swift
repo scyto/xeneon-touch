@@ -1,22 +1,47 @@
 import AppKit
+import IOKit
 
-// Keeps the Dock on the main display.
+// Keeps the Dock on the main display, and brings it back when macOS moves it anyway (after sleep, display changes).
 // With "Displays have separate Spaces" on, macOS moves a bottom Dock to whichever display the pointer rests on the
 // bottom edge of. There's no API to pin it. This watches pointer moves and, when the pointer reaches the bottom edge
 // of any other display, nudges it a few pixels up, so the Dock never gets summoned there. Mouse-move monitors need no
 // permissions. (Touch doesn't move the pointer, so only mouse and trackpad matter here.)
+//
+// Bringing the Dock back once it has moved: the only way is what a person does, pushing the pointer against the main
+// display's bottom edge where no other display is below. The touch driver does the push (posting mouse events from the
+// app would need Accessibility permission). Part of the same setting.
 final class DockGuard: ObservableObject {
     static let shared = DockGuard()
     static let defaultsKey = "KeepDockOnMainDisplay"
 
+    // Timings
+    private static let slowCheckInterval = 5.0      // Dock position check
+    private static let closeWatchSeconds = 45.0     // after displays come back: check every second for this long
+    private static let idleSeconds = 2.0            // mouse idle before an automatic return outside the close watch
+    private static let retryGap = 10.0              // between automatic returns
+    private static let maxFailures = 3              // automatic returns that left the Dock elsewhere, before giving up
+    private static let pushSteps: UInt64 = 40       // driver push; see XT_PUSH_POINTER_* in XeneonProtocol.h
+    private static let settleSeconds = 0.3          // after the push, before putting the pointer back
+
     @Published var enabled: Bool {
-        didSet { UserDefaults.standard.set(enabled, forKey: Self.defaultsKey); update() }
+        didSet {
+            UserDefaults.standard.set(enabled, forKey: Self.defaultsKey)
+            failures = 0
+            update()
+            if enabled && dockAtBottom && Self.dockOnOtherDisplay() { bringBack() }   // act now, not at the next check
+        }
     }
     @Published private(set) var dockElsewhere = false   // the Dock is currently on another display
+
+    private var pushing = false                    // a bring-back is in progress; the edge guard stands aside
+    private var lastReturn = Date.distantPast
+    private var failures = 0
+    private var closeWatchUntil = Date.distantPast
 
     private var monitors: [Any] = []
     private var slowTimer: Timer?
     private var screenObserver: Any?
+    private var wakeObserver: Any?
     private var bands: [NSRect] = []          // bottom edges of the non-main displays, global coordinates
     private var mainTop: CGFloat = 0
     private var dockAtBottom = true
@@ -25,6 +50,17 @@ final class DockGuard: ObservableObject {
         enabled = UserDefaults.standard.object(forKey: Self.defaultsKey) as? Bool ?? true
         screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                                 object: nil, queue: .main) { [weak self] _ in self?.update() }
+        // macOS often moves the Dock while displays come back. Watch closely after a wake, and as soon as macOS reports
+        // the main display back (added, enabled or reconfigured), which can come before or without a wake notification.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification,
+                                                                         object: nil, queue: .main) { [weak self] _ in
+            self?.watchClosely()
+        }
+        CGDisplayRegisterReconfigurationCallback({ display, flags, ctx in
+            guard let ctx, display == CGMainDisplayID(), !flags.contains(.beginConfigurationFlag) else { return }
+            let me = Unmanaged<DockGuard>.fromOpaque(ctx).takeUnretainedValue()
+            DispatchQueue.main.async { me.watchClosely() }
+        }, Unmanaged.passUnretained(self).toOpaque())
         update()
     }
 
@@ -35,7 +71,7 @@ final class DockGuard: ObservableObject {
         bands = screens.dropFirst().map { NSRect(x: $0.frame.minX, y: $0.frame.minY - 1, width: $0.frame.width, height: 4) }
         let wanted = enabled && !bands.isEmpty
         if wanted && slowTimer == nil {
-            let t = Timer(timeInterval: 5, repeats: true) { [weak self] _ in self?.slowCheck() }
+            let t = Timer(timeInterval: Self.slowCheckInterval, repeats: true) { [weak self] _ in self?.slowCheck() }
             t.tolerance = 1
             RunLoop.main.add(t, forMode: .common)
             slowTimer = t
@@ -45,7 +81,6 @@ final class DockGuard: ObservableObject {
         slowCheck()
     }
 
-    // Dock position and where the Dock is: these change rarely, so they are checked every few seconds.
     private func slowCheck() {
         let wanted = enabled && !bands.isEmpty
         dockAtBottom = (UserDefaults(suiteName: "com.apple.dock")?.string(forKey: "orientation") ?? "bottom") == "bottom"
@@ -59,9 +94,17 @@ final class DockGuard: ObservableObject {
         }
         let elsewhere = wanted && Self.dockOnOtherDisplay()
         if dockElsewhere != elsewhere { dockElsewhere = elsewhere }
+        if !elsewhere { failures = 0 }
+        guard !pushing else { return }
+        let state = DockReturnState(dockElsewhere: elsewhere, dockAtBottom: dockAtBottom,
+                                    secondsSinceLastTry: Date().timeIntervalSince(lastReturn),
+                                    closeWatch: closeWatchUntil > Date(), buttonHeld: Self.buttonHeld,
+                                    mouseIdle: Self.mouseIdle(seconds: Self.idleSeconds), failures: failures)
+        if shouldBringDockBack(state, retryGap: Self.retryGap, maxFailures: Self.maxFailures) { bringBack(automatic: true) }
     }
 
     private func check() {
+        if pushing { return }
         let p = NSEvent.mouseLocation                     // global, bottom-left origin
         guard let band = bands.first(where: { $0.contains(p) }) else { return }
         // CoreGraphics uses a top-left origin measured from the main display's top.
@@ -69,13 +112,81 @@ final class DockGuard: ObservableObject {
         CGAssociateMouseAndMouseCursorPosition(1)       // keep the pointer responsive right after the warp
     }
 
-    // The Dock's own window spans the display the Dock is on.
+    // Check now, then every second for a while: the Dock usually moves while displays are coming back. Also gives
+    // automatic returns a fresh start.
+    private func watchClosely() {
+        lastReturn = .distantPast
+        failures = 0
+        let already = closeWatchUntil > Date()
+        closeWatchUntil = Date().addingTimeInterval(Self.closeWatchSeconds)
+        guard !already else { return }
+        func tick() {
+            slowCheck()
+            if Date() < closeWatchUntil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { tick() } }
+        }
+        tick()
+    }
+
+    private static var buttonHeld: Bool {
+        [CGMouseButton.left, .right, .center].contains { CGEventSource.buttonState(.combinedSessionState, button: $0) }
+    }
+
+    // No pointer movement, drag or click for `seconds`, and no mouse button held.
+    private static func mouseIdle(seconds: Double) -> Bool {
+        let kinds: [CGEventType] = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+                                    .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let quiet = kinds.allSatisfy { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) > seconds }
+        return quiet && !buttonHeld
+    }
+
+    // Puts the pointer on the main display's free bottom edge, has the touch driver push it down as a mouse would, then
+    // puts the pointer back (unless the user moved it meanwhile). The push runs off the main thread. Automatic attempts
+    // that leave the Dock where it was count towards giving up.
+    func bringBack(automatic: Bool = false) {
+        lastReturn = Date()
+        guard !pushing, let main = NSScreen.screens.first,
+              let free = freeBottomEdge(main: main.frame, others: NSScreen.screens.dropFirst().map(\.frame)) else {
+            if automatic { failures += 1 }
+            return
+        }
+        let f = main.frame
+        let home = CGPoint(x: NSEvent.mouseLocation.x, y: f.maxY - NSEvent.mouseLocation.y)   // CoreGraphics: top-left origin
+        let edge = CGPoint(x: (free.lowerBound + free.upperBound) / 2, y: f.maxY - f.minY - 2)
+        pushing = true
+        CGWarpMouseCursorPosition(edge)
+        CGAssociateMouseAndMouseCursorPosition(1)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = IOKitLookup.withConfigConnection { conn in
+                var input = [Self.pushSteps]
+                return IOConnectCallScalarMethod(conn, UInt32(XT_SELECTOR_PUSH_POINTER), &input, 1, nil, nil)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleSeconds) {
+                guard let self else { return }
+                // Put the pointer back only if it is still where we left it (the user didn't grab the mouse).
+                let now = CGEvent(source: nil)?.location ?? edge
+                if abs(now.x - edge.x) < 3 && abs(now.y - edge.y) < 3 {
+                    CGWarpMouseCursorPosition(home)
+                    CGAssociateMouseAndMouseCursorPosition(1)
+                }
+                self.pushing = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    let stillElsewhere = Self.dockOnOtherDisplay()
+                    if automatic && (result != kIOReturnSuccess || stillElsewhere) { self.failures += 1 }
+                    if !stillElsewhere { self.failures = 0 }
+                    self.slowCheck()
+                }
+            }
+        }
+    }
+
+    // The Dock's own window spans the display the Dock is on. Window names need Screen Recording permission, so match
+    // the Dock process (by bundle ID, not just its name) and its window layer.
     static func dockOnOtherDisplay() -> Bool {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-        for w in list where (w[kCGWindowOwnerName as String] as? String) == "Dock"
-                         && (w[kCGWindowName as String] as? String) == "Dock"
-                         && (w[kCGWindowLayer as String] as? Int) == 20 {
-            guard let b = w[kCGWindowBounds as String] as? [String: Any],
+        for w in list where (w[kCGWindowLayer as String] as? Int) == 20 {
+            guard let pid = w[kCGWindowOwnerPID as String] as? pid_t,
+                  NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.dock",
+                  let b = w[kCGWindowBounds as String] as? [String: Any],
                   let r = CGRect(dictionaryRepresentation: b as CFDictionary) else { continue }
             return !CGDisplayBounds(CGMainDisplayID()).intersects(r)
         }

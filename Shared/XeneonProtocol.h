@@ -39,6 +39,12 @@
 // Driver config user client
 #define XT_SELECTOR_SET_UUID     0        // structure input: 36-char UUID string (optional trailing NUL)
 #define XT_SELECTOR_SET_SCALE    1        // scalar input: x, y per mille
+#define XT_SELECTOR_PUSH_POINTER 2        // scalar input: steps; pushes the pointer down, to summon the Dock
+// Deliberately narrow: down only, fixed step size, no buttons, clicks, scrolling or caller-chosen deltas. Anything more
+// would make the driver a way round macOS's permission for posting input.
+#define XT_PUSH_POINTER_MAX_STEPS 100
+#define XT_PUSH_POINTER_STEP_PX   8
+#define XT_PUSH_POINTER_STEP_MS   15
 #define XT_SCALE_MIN             100
 #define XT_SCALE_MAX             4000
 

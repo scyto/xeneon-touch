@@ -3,6 +3,8 @@
 #include <HIDDriverKit/HIDDriverKit.h>
 #include "XeneonShared.h"
 #include "XeneonProtocol.h"
+#include "XeneonTouch.h"
+#include "XeneonTouchMT.h"
 
 #define LOG(fmt, ...) os_log(OS_LOG_DEFAULT, "XeneonShared: " fmt, ##__VA_ARGS__)
 
@@ -176,6 +178,33 @@ bool XeneonSetDisplayUUID(OSString *uuid)
         todo[i]->release();
     }
     return stale;
+}
+
+kern_return_t XeneonPushPointerSteps(IOHIDEventService *service, uint32_t steps)
+{
+    if (steps == 0 || steps > XT_PUSH_POINTER_MAX_STEPS) return kIOReturnBadArgument;
+    kern_return_t ret = kIOReturnSuccess;
+    for (uint32_t i = 0; i < steps && ret == kIOReturnSuccess; i++) {
+        ret = service->dispatchRelativePointerEvent(mach_absolute_time(), 0, XT_PUSH_POINTER_STEP_PX << 16, 0, 0, false);
+        IOSleep(XT_PUSH_POINTER_STEP_MS);
+    }
+    return ret;
+}
+
+// Hands the push to a registered touch service, which runs it on its own queue (not the user client's).
+kern_return_t XeneonPushPointerDown(uint32_t steps)
+{
+    IOService *svc = nullptr;
+    IOLockLock(lock());
+    for (int i = 0; i < kMaxServices && !svc; i++)
+        if (gRegistered[i].service) { svc = gRegistered[i].service; svc->retain(); }
+    IOLockUnlock(lock());
+    if (!svc) return kIOReturnNotReady;
+    kern_return_t ret = kIOReturnUnsupported;
+    if (XeneonTouchMT *mt = OSDynamicCast(XeneonTouchMT, svc)) ret = mt->PushPointer(steps);
+    else if (XeneonTouch *st = OSDynamicCast(XeneonTouch, svc)) ret = st->PushPointer(steps);
+    svc->release();
+    return ret;
 }
 
 void XeneonSetScale(uint32_t x, uint32_t y)
