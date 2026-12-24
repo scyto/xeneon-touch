@@ -20,7 +20,10 @@ final class DockGuard: ObservableObject {
     // display is below. The touch driver does the push, so no extra permission is needed.
     static let autoReturnKey = "BringDockBack"
     @Published var autoReturn: Bool {
-        didSet { UserDefaults.standard.set(autoReturn, forKey: Self.autoReturnKey) }
+        didSet {
+            UserDefaults.standard.set(autoReturn, forKey: Self.autoReturnKey)
+            if autoReturn && enabled && Self.dockOnOtherDisplay() { bringBack() }   // act now, not at the next check
+        }
     }
     private var suspendGuard = false   // while bringing the Dock back, don't nudge the pointer away
     private var lastReturn = Date.distantPast
