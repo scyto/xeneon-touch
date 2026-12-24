@@ -62,10 +62,10 @@ rests on. With the Xeneon Edge below the main display, that happens often. macOS
 so the app keeps the pointer a few pixels off the Xeneon Edge's bottom edge (Settings › General › Keep the Dock
 on the main display, on by default). No permissions needed.
 
-macOS can still move the Dock to the Xeneon Edge after sleep or a display change. With **Bring the Dock back when
-macOS moves it** on, the app moves the pointer to a part of the main display's bottom edge with no screen below, and
-the touch driver pushes it down to summon the Dock there. It runs while the mouse is idle; the menu's Dock row also
-has a button. No permissions needed.
+macOS can still move the Dock to the Xeneon Edge after sleep or a display change. The same setting brings it back:
+the app moves the pointer to a part of the main display's bottom edge with no screen below, and the touch driver
+pushes it down to summon the Dock there. It runs while the mouse is idle; the menu's Dock row also has a button. No
+permissions needed.
 
 ### Updating
 

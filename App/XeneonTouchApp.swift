@@ -413,10 +413,7 @@ private struct SettingsView: View {
                 Toggle("Start at login", isOn: Binding(get: { agent.startAtLogin }, set: { agent.setStartAtLogin($0) }))
                 if !agent.loginItemError.isEmpty { Text(agent.loginItemError).font(.caption).foregroundStyle(.secondary) }
                 Toggle("Keep the Dock on the main display", isOn: $dock.enabled)
-                Toggle("Bring the Dock back when macOS moves it", isOn: $dock.autoReturn).disabled(!dock.enabled)
-                Text("After sleep macOS can put the Dock on the Xeneon Edge. This moves the pointer to the main display's bottom edge for a moment to bring it back.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("Stops the Dock jumping to the Xeneon Edge when the pointer or a touch reaches its bottom edge.").font(.caption).foregroundStyle(.secondary)
+                Text("Stops the Dock jumping to the Xeneon Edge when the pointer reaches its bottom edge. If macOS moves it there anyway (after sleep), the app briefly moves the pointer to bring it back once the mouse is idle.").font(.caption).foregroundStyle(.secondary)
                 Text("Keeps touch configured and recovers the Xeneon Edge's HDMI input automatically.").font(.caption).foregroundStyle(.secondary)
             }
         }

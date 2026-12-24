@@ -1,7 +1,7 @@
 import AppKit
 import IOKit
 
-// Keeps the Dock on the main display.
+// Keeps the Dock on the main display, and brings it back when macOS moves it anyway (after sleep, display changes).
 // With "Displays have separate Spaces" on, macOS moves a bottom Dock to whichever display the pointer rests on the
 // bottom edge of. There's no API to pin it. This watches pointer moves and, when the pointer reaches the bottom edge
 // of any other display, nudges it a few pixels up, so the Dock never gets summoned there. Mouse-move monitors need no
@@ -11,20 +11,17 @@ final class DockGuard: ObservableObject {
     static let defaultsKey = "KeepDockOnMainDisplay"
 
     @Published var enabled: Bool {
-        didSet { UserDefaults.standard.set(enabled, forKey: Self.defaultsKey); update() }
+        didSet {
+            UserDefaults.standard.set(enabled, forKey: Self.defaultsKey)
+            update()
+            if enabled && Self.dockOnOtherDisplay() { bringBack() }   // act now, not at the next check
+        }
     }
     @Published private(set) var dockElsewhere = false   // the Dock is currently on another display
 
     // Bringing the Dock back once it has moved (macOS moves it on wake or display changes, not only from the pointer).
     // The only way is what a person does: push the pointer against the main display's bottom edge, where no other
-    // display is below. The touch driver does the push, so no extra permission is needed.
-    static let autoReturnKey = "BringDockBack"
-    @Published var autoReturn: Bool {
-        didSet {
-            UserDefaults.standard.set(autoReturn, forKey: Self.autoReturnKey)
-            if autoReturn && enabled && Self.dockOnOtherDisplay() { bringBack() }   // act now, not at the next check
-        }
-    }
+    // display is below. The touch driver does the push, so no extra permission is needed. Part of the same setting.
     private var suspendGuard = false   // while bringing the Dock back, don't nudge the pointer away
     private var lastReturn = Date.distantPast
 
@@ -37,7 +34,6 @@ final class DockGuard: ObservableObject {
 
     private init() {
         enabled = UserDefaults.standard.object(forKey: Self.defaultsKey) as? Bool ?? true
-        autoReturn = UserDefaults.standard.bool(forKey: Self.autoReturnKey)
         screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                                 object: nil, queue: .main) { [weak self] _ in self?.update() }
         update()
@@ -75,7 +71,7 @@ final class DockGuard: ObservableObject {
         let elsewhere = wanted && Self.dockOnOtherDisplay()
         if dockElsewhere != elsewhere { dockElsewhere = elsewhere }
         // Bring it back by itself, but only while nobody is using the mouse, and not more than every 30 s.
-        if elsewhere && autoReturn && Date().timeIntervalSince(lastReturn) > 30
+        if elsewhere && Date().timeIntervalSince(lastReturn) > 30
             && Self.mouseIdle(seconds: 2) {
             bringBack()
         }
