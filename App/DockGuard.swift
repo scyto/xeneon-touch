@@ -22,10 +22,21 @@ final class DockGuard: ObservableObject {
     @Published var autoReturn: Bool {
         didSet {
             UserDefaults.standard.set(autoReturn, forKey: Self.autoReturnKey)
-            if autoReturn && !CGPreflightPostEventAccess() { CGRequestPostEventAccess() }
+            if autoReturn && !hasPostEventAccess { requestAccess() }
         }
     }
-    var hasPostEventAccess: Bool { CGPreflightPostEventAccess() }
+    var hasPostEventAccess: Bool { CGPreflightPostEventAccess() || AXIsProcessTrusted() }
+
+    // macOS doesn't always prompt for the post-events permission, so ask through Accessibility (which also adds the
+    // app to that list) and open the Settings page.
+    func requestAccess() {
+        _ = CGRequestPostEventAccess()
+        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
     private var lastReturn = Date.distantPast
 
     private var monitors: [Any] = []

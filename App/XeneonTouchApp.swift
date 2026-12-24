@@ -272,6 +272,7 @@ private struct StatusRows: View {
                         ? "The Dock is on another display."
                         : "The Dock is on another display. Push the pointer down at a part of the main display's bottom edge with no screen below it, or turn on \"Bring the Dock back\" in Settings.")
             if dock.hasPostEventAccess { Button("Bring the Dock back") { dock.bringBack() } }
+            else if dock.autoReturn { Button("Allow Xeneon Touch to move the pointer…") { dock.requestAccess() } }
         }
         if bridge.busy || bridge.state != .idle {
             let ok: Bool = { if case .done = bridge.state { return true }; return false }()
@@ -416,6 +417,9 @@ private struct SettingsView: View {
                 if !agent.loginItemError.isEmpty { Text(agent.loginItemError).font(.caption).foregroundStyle(.secondary) }
                 Toggle("Keep the Dock on the main display", isOn: $dock.enabled)
                 Toggle("Bring the Dock back when macOS moves it", isOn: $dock.autoReturn).disabled(!dock.enabled)
+                if dock.autoReturn && !dock.hasPostEventAccess {
+                    Button("Open Accessibility settings…") { dock.requestAccess() }
+                }
                 Text(dock.autoReturn && !dock.hasPostEventAccess
                      ? "Allow Xeneon Touch under System Settings › Privacy & Security › Accessibility, then quit and reopen it."
                      : "After sleep macOS can put the Dock on the Xeneon Edge. This moves the pointer to the main display's bottom edge for a moment to bring it back. Needs Accessibility permission.")
