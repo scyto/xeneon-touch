@@ -28,6 +28,7 @@ final class DockGuard: ObservableObject {
     private var monitors: [Any] = []
     private var slowTimer: Timer?
     private var screenObserver: Any?
+    private var wakeObserver: Any?
     private var bands: [NSRect] = []          // bottom edges of the non-main displays, global coordinates
     private var mainTop: CGFloat = 0
     private var dockAtBottom = true
@@ -36,6 +37,13 @@ final class DockGuard: ObservableObject {
         enabled = UserDefaults.standard.object(forKey: Self.defaultsKey) as? Bool ?? true
         screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                                 object: nil, queue: .main) { [weak self] _ in self?.update() }
+        // After the screens wake, macOS often moves the Dock. Check every second for a while instead of waiting for the
+        // 5 s timer, so it comes back as soon as the mouse is left alone.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification,
+                                                                         object: nil, queue: .main) { [weak self] _ in
+            self?.lastReturn = .distantPast
+            for t in 1...45 { DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(t)) { self?.slowCheck() } }
+        }
         update()
     }
 
@@ -70,8 +78,8 @@ final class DockGuard: ObservableObject {
         }
         let elsewhere = wanted && Self.dockOnOtherDisplay()
         if dockElsewhere != elsewhere { dockElsewhere = elsewhere }
-        // Bring it back by itself, but only while nobody is using the mouse, and not more than every 30 s.
-        if elsewhere && Date().timeIntervalSince(lastReturn) > 30
+        // Bring it back by itself, but only while nobody is using the mouse, and not more than every 10 s.
+        if elsewhere && Date().timeIntervalSince(lastReturn) > 10
             && Self.mouseIdle(seconds: 2) {
             bringBack()
         }
