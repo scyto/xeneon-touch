@@ -16,6 +16,10 @@ public:
     virtual kern_return_t Start(IOService *provider) override;
     virtual kern_return_t Stop(IOService *provider) override;
 
+    // Pushes the pointer down (see XT_SELECTOR_PUSH_POINTER). Not LOCALONLY, so a call from the config user client
+    // runs on this service's own queue, where its HID events are dispatched.
+    virtual kern_return_t PushPointer(uint32_t steps);
+
 protected:
     virtual void handleReport(uint64_t timestamp,
                               uint8_t *report,

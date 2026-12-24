@@ -49,6 +49,18 @@ enum IOKitLookup {
     static var configMatching: NSMutableDictionary { userClassMatching("IOUserService", "XeneonConfig") }
     static func configService() -> io_service_t { IOServiceGetMatchingService(kIOMainPortDefault, configMatching) }
 
+    // Opens the driver's config user client, runs `body`, closes it. kIOReturnNotFound if the driver isn't running.
+    static func withConfigConnection(_ body: (io_connect_t) -> kern_return_t) -> kern_return_t {
+        let svc = configService()
+        guard svc != 0 else { return kIOReturnNotFound }
+        defer { IOObjectRelease(svc) }
+        var conn: io_connect_t = 0
+        let r = IOServiceOpen(svc, mach_task_self_, 0, &conn)
+        guard r == kIOReturnSuccess else { return r }
+        defer { IOServiceClose(conn) }
+        return body(conn)
+    }
+
     static func stringProperty(_ s: io_service_t, _ key: String) -> String? {
         IORegistryEntryCreateCFProperty(s, key as CFString, nil, 0)?.takeRetainedValue() as? String
     }

@@ -70,7 +70,9 @@ kern_return_t XeneonConfigUserClient::ExternalMethod(uint64_t selector, IOUserCl
         XeneonSetScale((uint32_t)a->scalarInput[0], (uint32_t)a->scalarInput[1]);
         return kIOReturnSuccess;
     case XT_SELECTOR_PUSH_POINTER:
-        if (a->scalarInputCount != 1 || a->scalarInput[0] == 0 || a->scalarInput[0] > 100) return kIOReturnBadArgument;
+        // Keep narrow; see XT_SELECTOR_PUSH_POINTER.
+        if (a->scalarInputCount != 1 || a->scalarInput[0] == 0 || a->scalarInput[0] > XT_PUSH_POINTER_MAX_STEPS)
+            return kIOReturnBadArgument;
         return XeneonPushPointerDown((uint32_t)a->scalarInput[0]);
     default:
         return kIOReturnBadArgument;
