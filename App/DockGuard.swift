@@ -1,4 +1,5 @@
 import AppKit
+import IOKit
 
 // Keeps the Dock on the main display.
 // With "Displays have separate Spaces" on, macOS moves a bottom Dock to whichever display the pointer rests on the
@@ -16,27 +17,12 @@ final class DockGuard: ObservableObject {
 
     // Bringing the Dock back once it has moved (macOS moves it on wake or display changes, not only from the pointer).
     // The only way is what a person does: push the pointer against the main display's bottom edge, where no other
-    // display is below. A warp alone doesn't summon the Dock, so this posts mouse events, which needs the "post events"
-    // permission (listed under Accessibility).
+    // display is below. The touch driver does the push, so no extra permission is needed.
     static let autoReturnKey = "BringDockBack"
     @Published var autoReturn: Bool {
-        didSet {
-            UserDefaults.standard.set(autoReturn, forKey: Self.autoReturnKey)
-            if autoReturn && !hasPostEventAccess { requestAccess() }
-        }
+        didSet { UserDefaults.standard.set(autoReturn, forKey: Self.autoReturnKey) }
     }
-    var hasPostEventAccess: Bool { CGPreflightPostEventAccess() || AXIsProcessTrusted() }
-
-    // macOS doesn't always prompt for the post-events permission, so ask through Accessibility (which also adds the
-    // app to that list) and open the Settings page.
-    func requestAccess() {
-        _ = CGRequestPostEventAccess()
-        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
-    }
+    private var suspendGuard = false   // while bringing the Dock back, don't nudge the pointer away
     private var lastReturn = Date.distantPast
 
     private var monitors: [Any] = []
@@ -86,13 +72,14 @@ final class DockGuard: ObservableObject {
         let elsewhere = wanted && Self.dockOnOtherDisplay()
         if dockElsewhere != elsewhere { dockElsewhere = elsewhere }
         // Bring it back by itself, but only while nobody is using the mouse, and not more than every 30 s.
-        if elsewhere && autoReturn && hasPostEventAccess && Date().timeIntervalSince(lastReturn) > 30
+        if elsewhere && autoReturn && Date().timeIntervalSince(lastReturn) > 30
             && CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved) > 2 {
             bringBack()
         }
     }
 
     private func check() {
+        if suspendGuard { return }
         let p = NSEvent.mouseLocation                     // global, bottom-left origin
         guard let band = bands.first(where: { $0.contains(p) }) else { return }
         // CoreGraphics uses a top-left origin measured from the main display's top.
@@ -100,12 +87,13 @@ final class DockGuard: ObservableObject {
         CGAssociateMouseAndMouseCursorPosition(1)       // keep the pointer responsive right after the warp
     }
 
-    // Pushes the pointer against the main display's bottom edge where no display is below, as a person would, then
-    // puts the pointer back. Returns false without the post-events permission or with no free stretch of edge.
+    // Puts the pointer on the main display's bottom edge where no display is below, has the touch driver push it down
+    // as a mouse would (posting mouse events from the app would need Accessibility permission; the driver doesn't), then
+    // puts the pointer back. Returns false with no free stretch of edge or no touch driver running.
     @discardableResult
     func bringBack() -> Bool {
         lastReturn = Date()
-        guard hasPostEventAccess, let main = NSScreen.screens.first else { return false }
+        guard let main = NSScreen.screens.first else { return false }
         let f = main.frame
         // Parts of the bottom edge with a display directly below.
         let below = NSScreen.screens.dropFirst().filter { abs($0.frame.maxY - f.minY) < 2 }
@@ -117,25 +105,31 @@ final class DockGuard: ObservableObject {
         }
         guard let free = best, free.upperBound - free.lowerBound > 40 else { return false }
         let mainTop = f.maxY
-        func cg(_ p: NSPoint) -> CGPoint { CGPoint(x: p.x, y: mainTop - p.y) }   // CoreGraphics: top-left origin
-        let home = cg(NSEvent.mouseLocation)
-        let edgeX = (free.lowerBound + free.upperBound) / 2
-        let bottomRow = mainTop - f.minY - 1
-        let src = CGEventSource(stateID: .hidSystemState)
-        func move(_ p: CGPoint, dy: Int64) {
-            guard let e = CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left) else { return }
-            e.setIntegerValueField(.mouseEventDeltaY, value: dy)
-            e.post(tap: .cghidEventTap)
-            usleep(15_000)
-        }
-        CGWarpMouseCursorPosition(CGPoint(x: edgeX, y: bottomRow - 60))
-        for y in stride(from: bottomRow - 60, through: bottomRow, by: 6) { move(CGPoint(x: edgeX, y: y), dy: 6) }
-        for _ in 0..<40 { move(CGPoint(x: edgeX, y: bottomRow), dy: 8) }   // keep pushing, like a hand on the mouse
-        usleep(400_000)
+        let home = CGPoint(x: NSEvent.mouseLocation.x, y: mainTop - NSEvent.mouseLocation.y)   // CoreGraphics: top-left origin
+        let edge = CGPoint(x: (free.lowerBound + free.upperBound) / 2, y: mainTop - f.minY - 2)
+        suspendGuard = true
+        CGWarpMouseCursorPosition(edge)
+        CGAssociateMouseAndMouseCursorPosition(1)
+        let ok = Self.driverPushPointer(steps: 40) == kIOReturnSuccess
+        usleep(300_000)
         CGWarpMouseCursorPosition(home)
         CGAssociateMouseAndMouseCursorPosition(1)
+        suspendGuard = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.slowCheck() }
-        return true
+        return ok
+    }
+
+    private static func driverPushPointer(steps: UInt64) -> kern_return_t {
+        let svc = IOKitLookup.configService()
+        guard svc != 0 else { return kIOReturnNotFound }
+        defer { IOObjectRelease(svc) }
+        var conn: io_connect_t = 0
+        var r = IOServiceOpen(svc, mach_task_self_, 0, &conn)
+        guard r == kIOReturnSuccess else { return r }
+        var input = [steps]
+        r = IOConnectCallScalarMethod(conn, UInt32(XT_SELECTOR_PUSH_POINTER), &input, 1, nil, nil)
+        IOServiceClose(conn)
+        return r
     }
 
     // The Dock's own window spans the display the Dock is on.

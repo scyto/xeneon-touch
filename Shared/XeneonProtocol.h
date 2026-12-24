@@ -39,6 +39,7 @@
 // Driver config user client
 #define XT_SELECTOR_SET_UUID     0        // structure input: 36-char UUID string (optional trailing NUL)
 #define XT_SELECTOR_SET_SCALE    1        // scalar input: x, y per mille
+#define XT_SELECTOR_PUSH_POINTER 2        // scalar input: count; pushes the pointer down (count steps), to summon the Dock
 #define XT_SCALE_MIN             100
 #define XT_SCALE_MAX             4000
 

@@ -178,6 +178,25 @@ bool XeneonSetDisplayUUID(OSString *uuid)
     return stale;
 }
 
+kern_return_t XeneonPushPointerDown(uint32_t steps)
+{
+    IOService *svc = nullptr;
+    IOLockLock(lock());
+    for (int i = 0; i < kMaxServices && !svc; i++)
+        if (gRegistered[i].service) { svc = gRegistered[i].service; svc->retain(); }
+    IOLockUnlock(lock());
+    if (!svc) return kIOReturnNotReady;
+    kern_return_t ret = kIOReturnUnsupported;
+    if (IOHIDEventService *hid = OSDynamicCast(IOHIDEventService, svc)) {
+        for (uint32_t i = 0; i < steps; i++) {
+            ret = hid->dispatchRelativePointerEvent(mach_absolute_time(), 0, 8 << 16, 0, 0, false);
+            IOSleep(15);
+        }
+    }
+    svc->release();
+    return ret;
+}
+
 void XeneonSetScale(uint32_t x, uint32_t y)
 {
     uint64_t v = (uint64_t)x << 32 | y;

@@ -69,6 +69,9 @@ kern_return_t XeneonConfigUserClient::ExternalMethod(uint64_t selector, IOUserCl
             if (a->scalarInput[i] < XT_SCALE_MIN || a->scalarInput[i] > XT_SCALE_MAX) return kIOReturnBadArgument;
         XeneonSetScale((uint32_t)a->scalarInput[0], (uint32_t)a->scalarInput[1]);
         return kIOReturnSuccess;
+    case XT_SELECTOR_PUSH_POINTER:
+        if (a->scalarInputCount != 1 || a->scalarInput[0] == 0 || a->scalarInput[0] > 100) return kIOReturnBadArgument;
+        return XeneonPushPointerDown((uint32_t)a->scalarInput[0]);
     default:
         return kIOReturnBadArgument;
     }

@@ -36,6 +36,10 @@ void XeneonServiceStopped(IOService *service);
 // different UUID: it keeps the old one until the device reconnects (the app then re-enumerates it).
 bool XeneonSetDisplayUUID(OSString *uuid);
 
+// Pushes the pointer down, `steps` small moves about 15 ms apart, through a registered touch service. Lets the app bring
+// the Dock back to the main display without Accessibility permission (the app first puts the pointer on the edge).
+kern_return_t XeneonPushPointerDown(uint32_t steps);
+
 // Touch scale in per-mille set by the app (0 = not set; use the personality's value).
 void XeneonSetScale(uint32_t x, uint32_t y);
 void XeneonCurrentScale(const XeneonPersonality &p, uint32_t *x, uint32_t *y);
