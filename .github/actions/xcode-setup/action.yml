@@ -1,0 +1,25 @@
+name: Xcode setup
+description: Select the newest Xcode and install a pinned XcodeGen, then generate the project.
+runs:
+  using: composite
+  steps:
+    - name: Select newest Xcode
+      shell: bash
+      run: |
+        X=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+        sudo xcode-select -s "$X"
+        xcodebuild -version
+    - name: Install XcodeGen (pinned, checksum verified)
+      shell: bash
+      env:
+        XCODEGEN_VERSION: "2.49.1"
+        XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
+      run: |
+        cd "$RUNNER_TEMP"
+        curl -fsSL -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+        echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 -c -
+        unzip -q xcodegen.zip
+        echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+    - name: Generate the Xcode project
+      shell: bash
+      run: xcodegen generate
