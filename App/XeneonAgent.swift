@@ -281,8 +281,16 @@ final class XeneonAgent: ObservableObject {
                 guard let av = (found.first { $0.path == knownPath } ?? (found.count == 1 ? found.first : nil))?.av else { break }
                 let n = attempts
                 DispatchQueue.main.async { self.set(\.recovery, .recovering(attempt: n)) }
+                // The Xeneon Edge ignores input changes while in standby, and it drops into standby a few seconds
+                // after losing signal (for example on the USB-C input, which carries no video in the two-cable
+                // setup). So wake it (VCP D6 = on) just before each input change. Without that, an attempt can leave
+                // it stuck on USB-C, and every later attempt fails.
+                DDC.write(av, vcp: 0xD6, value: 0x01)   // power: on
+                Thread.sleep(forTimeInterval: 0.3)
                 DDC.write(av, vcp: 0x60, value: 0x0F)   // input: DisplayPort / USB-C
                 Thread.sleep(forTimeInterval: 5)
+                DDC.write(av, vcp: 0xD6, value: 0x01)
+                Thread.sleep(forTimeInterval: 0.3)
                 DDC.write(av, vcp: 0x60, value: 0x11)   // input: HDMI 1
                 // The Xeneon Edge acts on the switch ~10 s later and re-appears with its real EDID; leave it alone.
                 for _ in 0..<25 where Self.placeholderPresent() { Thread.sleep(forTimeInterval: 1) }
