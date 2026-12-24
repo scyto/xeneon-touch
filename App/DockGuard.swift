@@ -76,7 +76,7 @@ final class DockGuard: ObservableObject {
         if dockElsewhere != elsewhere { dockElsewhere = elsewhere }
         // Bring it back by itself, but only while nobody is using the mouse, and not more than every 30 s.
         if elsewhere && autoReturn && Date().timeIntervalSince(lastReturn) > 30
-            && CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved) > 2 {
+            && Self.mouseIdle(seconds: 2) {
             bringBack()
         }
     }
@@ -90,6 +90,15 @@ final class DockGuard: ObservableObject {
         CGAssociateMouseAndMouseCursorPosition(1)       // keep the pointer responsive right after the warp
     }
 
+    // No pointer movement or drag for `seconds`, and no mouse button held (a drag in progress must never be interrupted).
+    private static func mouseIdle(seconds: Double) -> Bool {
+        let kinds: [CGEventType] = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+                                    .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let quiet = kinds.allSatisfy { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) > seconds }
+        let held = [CGMouseButton.left, .right, .center].contains { CGEventSource.buttonState(.combinedSessionState, button: $0) }
+        return quiet && !held
+    }
+
     // Puts the pointer on the main display's bottom edge where no display is below, has the touch driver push it down
     // as a mouse would (posting mouse events from the app would need Accessibility permission; the driver doesn't), then
     // puts the pointer back. Returns false with no free stretch of edge or no touch driver running.
@@ -99,7 +108,8 @@ final class DockGuard: ObservableObject {
         guard let main = NSScreen.screens.first else { return false }
         let f = main.frame
         // Parts of the bottom edge with a display directly below.
-        let below = NSScreen.screens.dropFirst().filter { abs($0.frame.maxY - f.minY) < 2 }
+        let below = NSScreen.screens.dropFirst()
+            .filter { abs($0.frame.maxY - f.minY) < 2 && $0.frame.maxX > f.minX && $0.frame.minX < f.maxX }
             .map { max($0.frame.minX, f.minX)...min($0.frame.maxX, f.maxX) }
         var best: ClosedRange<CGFloat>? = nil, x = f.minX
         for r in (below.sorted { $0.lowerBound < $1.lowerBound }) + [f.maxX...f.maxX] {
