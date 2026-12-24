@@ -84,9 +84,10 @@ final class DockGuard: ObservableObject {
         }
         let elsewhere = wanted && Self.dockOnOtherDisplay()
         if dockElsewhere != elsewhere { dockElsewhere = elsewhere }
-        // Bring it back by itself, but only while nobody is using the mouse, and not more than every 10 s.
+        // Bring it back by itself, not more than every 10 s. Right after the displays come back, act straight away
+        // (unless a button is held, so a drag is never broken); otherwise wait until nobody is using the mouse.
         if elsewhere && Date().timeIntervalSince(lastReturn) > 10
-            && Self.mouseIdle(seconds: 2) {
+            && (closeWatchUntil > Date() ? !Self.buttonHeld : Self.mouseIdle(seconds: 2)) {
             bringBack()
         }
     }
@@ -114,13 +115,16 @@ final class DockGuard: ObservableObject {
         tick()
     }
 
+    private static var buttonHeld: Bool {
+        [CGMouseButton.left, .right, .center].contains { CGEventSource.buttonState(.combinedSessionState, button: $0) }
+    }
+
     // No pointer movement or drag for `seconds`, and no mouse button held (a drag in progress must never be interrupted).
     private static func mouseIdle(seconds: Double) -> Bool {
         let kinds: [CGEventType] = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
                                     .leftMouseDown, .rightMouseDown, .otherMouseDown]
         let quiet = kinds.allSatisfy { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) > seconds }
-        let held = [CGMouseButton.left, .right, .center].contains { CGEventSource.buttonState(.combinedSessionState, button: $0) }
-        return quiet && !held
+        return quiet && !buttonHeld
     }
 
     // Puts the pointer on the main display's bottom edge where no display is below, has the touch driver push it down
