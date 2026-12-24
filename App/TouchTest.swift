@@ -12,6 +12,8 @@ final class TouchTest {
     private var window: NSWindow?
     private var view: TouchTestView?
     private var hid: IOHIDManager?
+    private var rotation = 0.0          // cached; see readRotation()
+    private var screenObserver: Any?
 
     func show() {
         if let window { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); return }
@@ -27,14 +29,18 @@ final class TouchTest {
         w.makeFirstResponder(v)
         NSApp.activate(ignoringOtherApps: true)
         window = w; view = v
+        readRotation()
+        screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                                                object: nil, queue: .main) { [weak self] _ in self?.readRotation() }
         startHID()
     }
 
     // The Xeneon Edge's rotation in Displays. Raw reports are in the panel's own orientation; macOS rotates clicks,
-    // so the rings must be rotated the same way to line up.
-    private var rotation: Double {
-        guard let id = Self.xeneonScreen()?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return 0 }
-        return CGDisplayRotation(id)
+    // so the rings must be rotated the same way to line up. Read when the test opens and when displays change, not per
+    // report.
+    private func readRotation() {
+        guard let id = Self.xeneonScreen()?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { rotation = 0; return }
+        rotation = CGDisplayRotation(id)
     }
 
     // Normalised panel point (top-left origin) to the same point on the screen rotated clockwise by `degrees`.
@@ -52,6 +58,8 @@ final class TouchTest {
         hid = nil
         window?.orderOut(nil)
         window = nil; view = nil
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        screenObserver = nil
     }
 
     static func xeneonScreen() -> NSScreen? {
@@ -73,7 +81,8 @@ final class TouchTest {
         IOHIDManagerRegisterInputReportCallback(m, { ctx, _, _, _, _, r, len in
             guard let ctx, let now = TouchTest.fingers(r, len) else { return }
             let me = Unmanaged<TouchTest>.fromOpaque(ctx).takeUnretainedValue()
-            me.view?.setRaw(now.mapValues { TouchTest.rotated($0, degrees: me.rotation) })
+            let degrees = me.rotation
+            me.view?.setRaw(now.mapValues { TouchTest.rotated($0, degrees: degrees) })
         }, Unmanaged.passUnretained(self).toOpaque())
         IOHIDManagerScheduleWithRunLoop(m, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
         IOHIDManagerOpen(m, 0)

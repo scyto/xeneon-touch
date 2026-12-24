@@ -179,9 +179,10 @@ final class XeneonAgent: ObservableObject {
             let props = IORegistryEntryCreateCFProperty(s, "HIDEventServiceProperties" as CFString, nil, 0)?.takeRetainedValue() as? [String: Any]
             let hasUUID = props?["displayUUID"] != nil || IORegistryEntryCreateCFProperty(s, "displayUUID" as CFString, nil, 0) != nil
             // VendorID lives on the HID interface above the service: search the parents.
-            let vid = IORegistryEntrySearchCFProperty(s, kIOServicePlane, "VendorID" as CFString, nil,
-                                                      IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)) as? Int
-            if !hasUUID { waiting = true } else if IOKitLookup.isBridgeVendor(vid) { bridge = true } else if cls == "XeneonTouch" { direct = true }
+            let opts = IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)
+            let vid = IORegistryEntrySearchCFProperty(s, kIOServicePlane, "VendorID" as CFString, nil, opts) as? Int
+            let pid = IORegistryEntrySearchCFProperty(s, kIOServicePlane, "ProductID" as CFString, nil, opts) as? Int
+            if !hasUUID { waiting = true } else if IOKitLookup.isBridge(vid: vid, pid: pid) { bridge = true } else if cls == "XeneonTouch" { direct = true }
         }
         if IOKitLookup.isPresent(vid: IOKitLookup.bridgeBootloader.vid, pid: IOKitLookup.bridgeBootloader.pid) { return .bridgeUpdating }
         if bridge { return .multiTouch }

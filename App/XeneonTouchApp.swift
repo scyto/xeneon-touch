@@ -125,6 +125,7 @@ enum Versions {
         let s = IOKitLookup.bridgeDevice()
         guard s != 0 else { return nil }
         defer { IOObjectRelease(s) }
+        if let port = IOKitLookup.locationID(s), port != BridgeUpdater.lastBridgePort { BridgeUpdater.lastBridgePort = port }
         return IOKitLookup.stringProperty(s, "USB Serial Number")
     }
 }
@@ -186,6 +187,7 @@ final class AppModel {
     let agent = XeneonAgent()
     let dockGuard = DockGuard.shared
     private init() {
+        BridgeUpdater.shared.onFinish = { [agent] in agent.scheduleRefresh(after: 0.5) }
         DispatchQueue.main.async {
             self.agent.start()
             self.installer.refreshInstalled()
