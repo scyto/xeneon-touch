@@ -66,6 +66,10 @@ back to HDMI (`0x11`), then wait. The Xeneon Edge acts about 10 s later, re-init
 EDID. Reconnecting the display in software during that window breaks it. Acting within ~10 s of power-up
 doesn't work either. The app waits 10 s, then tries up to three times.
 
+The Xeneon Edge ignores input changes while in standby (VCP `0xD6` = 2), and it goes into standby a few seconds after
+losing signal, for example on the USB-C input, which carries no video in the two-cable setup. So the app sets power
+on (`0xD6` = 1) just before each input change. Without that, an attempt can leave the Xeneon Edge stuck on USB-C.
+
 ## The multi-touch lock
 
 The touch controller boots in mouse mode (report `0x07`, one finger). Windows switches it to multi-touch by
