@@ -14,6 +14,20 @@ final class DockGuard: ObservableObject {
     }
     @Published private(set) var dockElsewhere = false   // the Dock is currently on another display
 
+    // Bringing the Dock back once it has moved (macOS moves it on wake or display changes, not only from the pointer).
+    // The only way is what a person does: push the pointer against the main display's bottom edge, where no other
+    // display is below. A warp alone doesn't summon the Dock, so this posts mouse events, which needs the "post events"
+    // permission (listed under Accessibility).
+    static let autoReturnKey = "BringDockBack"
+    @Published var autoReturn: Bool {
+        didSet {
+            UserDefaults.standard.set(autoReturn, forKey: Self.autoReturnKey)
+            if autoReturn && !CGPreflightPostEventAccess() { CGRequestPostEventAccess() }
+        }
+    }
+    var hasPostEventAccess: Bool { CGPreflightPostEventAccess() }
+    private var lastReturn = Date.distantPast
+
     private var monitors: [Any] = []
     private var slowTimer: Timer?
     private var screenObserver: Any?
@@ -23,6 +37,7 @@ final class DockGuard: ObservableObject {
 
     private init() {
         enabled = UserDefaults.standard.object(forKey: Self.defaultsKey) as? Bool ?? true
+        autoReturn = UserDefaults.standard.bool(forKey: Self.autoReturnKey)
         screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                                 object: nil, queue: .main) { [weak self] _ in self?.update() }
         update()
@@ -59,6 +74,11 @@ final class DockGuard: ObservableObject {
         }
         let elsewhere = wanted && Self.dockOnOtherDisplay()
         if dockElsewhere != elsewhere { dockElsewhere = elsewhere }
+        // Bring it back by itself, but only while nobody is using the mouse, and not more than every 30 s.
+        if elsewhere && autoReturn && hasPostEventAccess && Date().timeIntervalSince(lastReturn) > 30
+            && CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved) > 2 {
+            bringBack()
+        }
     }
 
     private func check() {
@@ -67,6 +87,44 @@ final class DockGuard: ObservableObject {
         // CoreGraphics uses a top-left origin measured from the main display's top.
         CGWarpMouseCursorPosition(CGPoint(x: p.x, y: mainTop - (band.minY + 1 + 6)))
         CGAssociateMouseAndMouseCursorPosition(1)       // keep the pointer responsive right after the warp
+    }
+
+    // Pushes the pointer against the main display's bottom edge where no display is below, as a person would, then
+    // puts the pointer back. Returns false without the post-events permission or with no free stretch of edge.
+    @discardableResult
+    func bringBack() -> Bool {
+        lastReturn = Date()
+        guard hasPostEventAccess, let main = NSScreen.screens.first else { return false }
+        let f = main.frame
+        // Parts of the bottom edge with a display directly below.
+        let below = NSScreen.screens.dropFirst().filter { abs($0.frame.maxY - f.minY) < 2 }
+            .map { max($0.frame.minX, f.minX)...min($0.frame.maxX, f.maxX) }
+        var best: ClosedRange<CGFloat>? = nil, x = f.minX
+        for r in (below.sorted { $0.lowerBound < $1.lowerBound }) + [f.maxX...f.maxX] {
+            if r.lowerBound - x > (best.map { $0.upperBound - $0.lowerBound } ?? 0) { best = x...r.lowerBound }
+            x = max(x, r.upperBound)
+        }
+        guard let free = best, free.upperBound - free.lowerBound > 40 else { return false }
+        let mainTop = f.maxY
+        func cg(_ p: NSPoint) -> CGPoint { CGPoint(x: p.x, y: mainTop - p.y) }   // CoreGraphics: top-left origin
+        let home = cg(NSEvent.mouseLocation)
+        let edgeX = (free.lowerBound + free.upperBound) / 2
+        let bottomRow = mainTop - f.minY - 1
+        let src = CGEventSource(stateID: .hidSystemState)
+        func move(_ p: CGPoint, dy: Int64) {
+            guard let e = CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left) else { return }
+            e.setIntegerValueField(.mouseEventDeltaY, value: dy)
+            e.post(tap: .cghidEventTap)
+            usleep(15_000)
+        }
+        CGWarpMouseCursorPosition(CGPoint(x: edgeX, y: bottomRow - 60))
+        for y in stride(from: bottomRow - 60, through: bottomRow, by: 6) { move(CGPoint(x: edgeX, y: y), dy: 6) }
+        for _ in 0..<40 { move(CGPoint(x: edgeX, y: bottomRow), dy: 8) }   // keep pushing, like a hand on the mouse
+        usleep(400_000)
+        CGWarpMouseCursorPosition(home)
+        CGAssociateMouseAndMouseCursorPosition(1)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.slowCheck() }
+        return true
     }
 
     // The Dock's own window spans the display the Dock is on.

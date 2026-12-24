@@ -268,7 +268,10 @@ private struct StatusRows: View {
                   title: "Driver", detail: installer.installed)
         if dock.enabled && dock.dockElsewhere {
             StatusRow(symbol: "dock.rectangle", color: .orange, title: "Dock",
-                      detail: "The Dock is on another display. Push the pointer down at a part of the main display's bottom edge with no screen below it to bring it back.")
+                      detail: dock.hasPostEventAccess
+                        ? "The Dock is on another display."
+                        : "The Dock is on another display. Push the pointer down at a part of the main display's bottom edge with no screen below it, or turn on \"Bring the Dock back\" in Settings.")
+            if dock.hasPostEventAccess { Button("Bring the Dock back") { dock.bringBack() } }
         }
         if bridge.busy || bridge.state != .idle {
             let ok: Bool = { if case .done = bridge.state { return true }; return false }()
@@ -412,6 +415,11 @@ private struct SettingsView: View {
                 Toggle("Start at login", isOn: Binding(get: { agent.startAtLogin }, set: { agent.setStartAtLogin($0) }))
                 if !agent.loginItemError.isEmpty { Text(agent.loginItemError).font(.caption).foregroundStyle(.secondary) }
                 Toggle("Keep the Dock on the main display", isOn: $dock.enabled)
+                Toggle("Bring the Dock back when macOS moves it", isOn: $dock.autoReturn).disabled(!dock.enabled)
+                Text(dock.autoReturn && !dock.hasPostEventAccess
+                     ? "Allow Xeneon Touch under System Settings › Privacy & Security › Accessibility, then quit and reopen it."
+                     : "After sleep macOS can put the Dock on the Xeneon Edge. This moves the pointer to the main display's bottom edge for a moment to bring it back. Needs Accessibility permission.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text("Stops the Dock jumping to the Xeneon Edge when the pointer or a touch reaches its bottom edge.").font(.caption).foregroundStyle(.secondary)
                 Text("Keeps touch configured and recovers the Xeneon Edge's HDMI input automatically.").font(.caption).foregroundStyle(.secondary)
             }
