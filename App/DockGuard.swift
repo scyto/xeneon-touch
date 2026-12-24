@@ -41,9 +41,15 @@ final class DockGuard: ObservableObject {
         // 5 s timer, so it comes back as soon as the mouse is left alone.
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification,
                                                                          object: nil, queue: .main) { [weak self] _ in
-            self?.lastReturn = .distantPast
-            for t in 1...45 { DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(t)) { self?.slowCheck() } }
+            self?.watchClosely()
         }
+        // Also as soon as macOS reports the main display back (added, enabled or reconfigured), which can come before
+        // or without a wake notification.
+        CGDisplayRegisterReconfigurationCallback({ display, flags, ctx in
+            guard let ctx, display == CGMainDisplayID(), !flags.contains(.beginConfigurationFlag) else { return }
+            let me = Unmanaged<DockGuard>.fromOpaque(ctx).takeUnretainedValue()
+            DispatchQueue.main.async { me.watchClosely() }
+        }, Unmanaged.passUnretained(self).toOpaque())
         update()
     }
 
@@ -92,6 +98,20 @@ final class DockGuard: ObservableObject {
         // CoreGraphics uses a top-left origin measured from the main display's top.
         CGWarpMouseCursorPosition(CGPoint(x: p.x, y: mainTop - (band.minY + 1 + 6)))
         CGAssociateMouseAndMouseCursorPosition(1)       // keep the pointer responsive right after the warp
+    }
+
+    // Check now, then every second for 45 s: the Dock usually moves while displays are coming back.
+    private var closeWatchUntil = Date.distantPast
+    private func watchClosely() {
+        lastReturn = .distantPast
+        let already = closeWatchUntil > Date()
+        closeWatchUntil = Date().addingTimeInterval(45)
+        guard !already else { return }
+        func tick() {
+            slowCheck()
+            if Date() < closeWatchUntil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { tick() } }
+        }
+        tick()
     }
 
     // No pointer movement or drag for `seconds`, and no mouse button held (a drag in progress must never be interrupted).
