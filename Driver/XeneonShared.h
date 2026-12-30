@@ -8,6 +8,7 @@
 #pragma once
 #include <DriverKit/DriverKit.h>
 #include <DriverKit/OSCollections.h>
+#include <HIDDriverKit/IOHIDEventService.h>
 
 // Values read from a touch service's personality (Info.plist).
 struct XeneonPersonality {
@@ -35,6 +36,12 @@ void XeneonServiceStopped(IOService *service);
 // Sets the UUID and registers every pending service with it. Returns true if a service already registered with a
 // different UUID: it keeps the old one until the device reconnects (the app then re-enumerates it).
 bool XeneonSetDisplayUUID(OSString *uuid);
+
+// Pushes the pointer down, `steps` small moves about 15 ms apart, through a registered touch service. Lets the app bring
+// the Dock back to the main display without Accessibility permission (the app first puts the pointer on the edge).
+kern_return_t XeneonPushPointerDown(uint32_t steps);
+// The push itself, run by a touch service on its own queue.
+kern_return_t XeneonPushPointerSteps(IOHIDEventService *service, uint32_t steps);
 
 // Touch scale in per-mille set by the app (0 = not set; use the personality's value).
 void XeneonSetScale(uint32_t x, uint32_t y);

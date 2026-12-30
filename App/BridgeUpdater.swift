@@ -69,23 +69,43 @@ final class BridgeUpdater: ObservableObject {
     // straight away. Getting there needed a person, so no hold is asked for.
     // Offered only when exactly one board is in its bootloader and the bridge isn't connected as itself, so the
     // board in update mode is the bridge.
-    static var canInstallNow: Bool { Picoboot.bootloaderIDs().count == 1 && !IOKitLookup.bridgePresent && bundledVersion != nil }
+    // It must also be on the USB port where the bridge was last seen, so an unrelated RP2350 board someone plugged in
+    // with BOOTSEL held is never offered.
+    static var canInstallNow: Bool {
+        guard bundledVersion != nil, !IOKitLookup.bridgePresent, let known = lastBridgePort else { return false }
+        let boards = Picoboot.bootloaderDevices()
+        defer { boards.forEach { IOObjectRelease($0) } }
+        return boards.count == 1 && IOKitLookup.locationID(boards[0]) == known
+    }
+
+    // The bridge's USB port, remembered whenever it is seen (Versions.bridgeFirmware() records it).
+    private static let portKey = "BridgeUSBLocationID"
+    static var lastBridgePort: Int? {
+        get { UserDefaults.standard.object(forKey: portKey) as? Int }
+        set { UserDefaults.standard.set(newValue, forKey: portKey) }
+    }
 
     func installNow() {
-        guard !busy, Self.canInstallNow, Self.bundledFirmware != nil, let version = Self.bundledVersion else { return }
+        guard !busy, Self.canInstallNow, let firmware = Self.bundledFirmware, let version = Self.bundledVersion else { return }
         state = .installing
         DispatchQueue.global().async {
-            let err = Self.install(Self.bundledFirmware!, excluding: [], progress: { _ in })
+            let err = Self.install(firmware, excluding: [], progress: { _ in })
             DispatchQueue.main.async {
                 if let err { self.state = .failed(err); return }
-                self.phaseStarted = Date()
-                self.state = .restarting
-                self.timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in   // shared instance
-                    self.tick(Self.bundledFirmware!, version)
-                }
+                self.startRestartWatch(firmware, version)
             }
         }
     }
+
+    private func startRestartWatch(_ firmware: URL, _ version: String) {
+        phaseStarted = Date()
+        state = .restarting
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in self.tick(firmware, version) }   // shared instance
+    }
+
+    // Called after an update ends, so the app refreshes its status (set by the app model).
+    var onFinish: (() -> Void)?
 
     private func tick(_ firmware: URL, _ version: String) {
         switch state {
@@ -93,6 +113,7 @@ final class BridgeUpdater: ObservableObject {
             let excluded = existingBootloaders
             if Self.picobootPresent(excluding: excluded) || (excluded.isEmpty && Self.bootloaderVolume() != nil) {
                 state = .installing
+                timer?.invalidate(); timer = nil   // nothing to poll while installing
                 prompt.update("Installing the firmware…", detail: "Don't unplug the bridge.")
                 prompt.setCancelEnabled(false)
                 DispatchQueue.global().async {
@@ -101,9 +122,8 @@ final class BridgeUpdater: ObservableObject {
                     })
                     DispatchQueue.main.async {
                         if let err { self.finish(.failed(err)); return }
-                        self.phaseStarted = Date()
-                        self.state = .restarting
                         self.prompt.update("Restarting the bridge…", detail: "")
+                        self.startRestartWatch(firmware, version)
                     }
                 }
                 return
@@ -164,7 +184,7 @@ final class BridgeUpdater: ObservableObject {
         timer?.invalidate(); timer = nil
         prompt.close()
         state = s
-        AppModel.shared.agent.scheduleRefresh(after: 0.5)
+        onFinish?()
     }
 
     // The bridge's CDC serial port (/dev/cu.usbmodem…), found under its USB device.

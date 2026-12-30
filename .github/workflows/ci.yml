@@ -21,14 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { fetch-depth: 0 }
-      - name: Select newest Xcode
-        run: |
-          X=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
-          sudo xcode-select -s "$X"
-          xcodebuild -version
-          xcodebuild -showsdks | grep -i -E 'driverkit|macos'
-      - name: Generate project
-        run: brew install xcodegen && xcodegen generate
+      - uses: ./.github/actions/xcode-setup
       - name: Check USB IDs
         run: scripts/check-ids.sh
       - name: App logic tests

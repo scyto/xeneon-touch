@@ -28,7 +28,7 @@ To update later, use **Update** in the app's Settings (it installs over PICOBOOT
 printf 'BOOT\n' > /dev/cu.usbmodemXXXX
 ```
 
-Any program on the Mac can write to the serial port, so `BOOT` alone only arms the update. The bridge counts the fingers from the touch controller's own reports, which nothing on the Mac can produce. Touch pauses while armed, so an update you didn't start is obvious, and no app can lead you into the hold.
+Any program on the Mac can write to the serial port, so `BOOT` alone only arms the update. The bridge counts the fingers from the touch controller's own reports, which nothing on the Mac can produce. Touch pauses while armed, so an update you didn't start is obvious. Only do the hold for an update you started yourself, from Xeneon Touch's Settings or with the command above: another program could show its own prompt asking for it.
 
 ## Log
 

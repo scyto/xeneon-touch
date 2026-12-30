@@ -25,9 +25,6 @@
 #define BRIDGE_HOST_DP_PIN 12 // Waveshare RP2350-USB-A: USB-A D+ = GPIO12, D- = GPIO13
 #endif
 
-#define DIGITIZER_REPORT_ID XT_REPORT_MULTITOUCH
-#define CONTACT_MAX_ID XT_FEATURE_CONTACT_MAX
-#define INPUT_MODE_ID XT_FEATURE_INPUT_MODE
 #define CONTROLLER_MOUSE_DESC_LEN 80   // the controller's mouse-mode interface
 
 typedef struct {
@@ -72,29 +69,49 @@ int bridge_printf(const char *fmt, ...)
 // only arms the update: it reboots into the UF2 bootloader once someone holds BOOT_FINGERS fingers still on the
 // Xeneon Edge for BOOT_HOLD_MS within BOOT_ARM_MS. The bridge counts fingers from the controller's own reports, which
 // nothing on the Mac can produce, so a person must be there. While armed, touch is not forwarded: the screen goes
-// dead, so an unexpected arm is obvious, and no app can lead someone into the hold.
+// dead, so an unexpected arm is obvious. (A program could still show its own "hold five fingers" prompt; the docs say
+// a real update only starts from Xeneon Touch's Settings.)
 #define BOOT_FINGERS 5
 #define BOOT_HOLD_MS 3000
 #define BOOT_ARM_MS 15000
 #define BOOT_STILL_TOLERANCE 600   // raw units (of 16383 / 9599): about 90 px across, 45 px down
-static volatile uint64_t boot_armed_until_us;   // 0 = not armed (core 0 sets, core 1 reads)
+// Cores: core 0 (serial commands) only raises arm_request; core 1 owns all hold state and the deadline, and raises
+// boot_confirmed, which core 0 acts on. Each flag is a single byte written by one core, so no torn reads.
+static volatile bool arm_request;               // core 0 sets, core 1 clears
 static volatile bool boot_confirmed;            // core 1 sets, core 0 acts
-static bool boot_no_drive;                      // UPDATE: bootloader without the USB drive (PICOBOOT only)
-static absolute_time_t boot_hold_start;
-static bool boot_holding;
-static uint8_t boot_hold_report[64];
-static int boot_hold_logs;   // a few log lines per arm, to see why a hold didn't count
+static bool boot_no_drive;                      // core 0 only: UPDATE enters the bootloader without the USB drive
+static uint32_t boot_deadline_ms;               // core 1 only; 0 = not armed
+static absolute_time_t boot_hold_start;         // core 1 only
+static bool boot_holding;                       // core 1 only
+static uint8_t boot_hold_report[64];            // core 1 only
+static int boot_hold_logs;                      // core 1 only: a few log lines per arm, to see why a hold didn't count
 
 static bool boot_armed(void)
 {
-    uint64_t until = boot_armed_until_us;
-    return until && time_us_64() <= until;
+    return boot_deadline_ms && to_ms_since_boot(get_absolute_time()) <= boot_deadline_ms;
+}
+
+// Core 1: takes an arm request, and disarms when the window passes.
+static void update_boot_arming(void)
+{
+    if (arm_request) {
+        arm_request = false;
+        boot_holding = false;   // a hold left over from an earlier window must not count
+        boot_hold_logs = 0;
+        boot_deadline_ms = to_ms_since_boot(get_absolute_time()) + BOOT_ARM_MS;
+        blog("update armed (touch paused): hold %d fingers still on the Xeneon Edge for %d s within %d s\r\n",
+             BOOT_FINGERS, BOOT_HOLD_MS / 1000, BOOT_ARM_MS / 1000);
+    }
+    if (boot_deadline_ms && !boot_armed()) {
+        boot_deadline_ms = 0;
+        boot_holding = false;
+        blog("update not confirmed in time: disarmed, touch resumed\r\n");
+    }
 }
 
 static void check_boot_confirmation(const uint8_t *r, uint8_t len)
 {
-    uint64_t until = boot_armed_until_us;
-    if (!until || time_us_64() > until) { boot_holding = false; return; }
+    if (!boot_armed()) { boot_holding = false; return; }
     if (report_tip_count(r, len) < BOOT_FINGERS) { boot_holding = false; return; }
     if (boot_holding && !report_fingers_still(boot_hold_report, r, len, BOOT_STILL_TOLERANCE)) {
         boot_holding = false;
@@ -114,7 +131,7 @@ static void check_boot_confirmation(const uint8_t *r, uint8_t len)
 // Host side (core 1)
 //--------------------------------------------------------------------+
 
-static uint8_t mode_buf[3] = {INPUT_MODE_ID, 0x02, 0x00};
+static uint8_t mode_buf[3] = {XT_FEATURE_INPUT_MODE, 0x02, 0x00};
 static int mode_sets;
 static uint8_t dig_addr, dig_idx = 0xff;
 static uint8_t mouse_addr, mouse_idx = 0xff;
@@ -128,7 +145,7 @@ static bool mode_set_retry;   // a SET could not be queued (the control pipe was
 static void queue_mode_set(void)
 {
     if (dig_idx == 0xff) { mode_set_retry = false; return; }
-    mode_set_retry = !tuh_hid_set_report(dig_addr, dig_idx, INPUT_MODE_ID, HID_REPORT_TYPE_FEATURE, mode_buf, sizeof mode_buf);
+    mode_set_retry = !tuh_hid_set_report(dig_addr, dig_idx, XT_FEATURE_INPUT_MODE, HID_REPORT_TYPE_FEATURE, mode_buf, sizeof mode_buf);
 }
 
 // Re-sends the multi-touch switch (twice, 7 ms apart) after the controller fell back to mouse mode. It skips the
@@ -175,6 +192,7 @@ static void core1_main(void)
             count_ghost++;
         }
         if (reswitch_requested) { reswitch_requested = false; send_mode_switch(); }
+        update_boot_arming();
         if (second_set_pending && time_reached(second_set_at)) {
             second_set_pending = false;
             queue_mode_set();
@@ -221,7 +239,7 @@ void tuh_hid_mount_cb(uint8_t daddr, uint8_t idx, const uint8_t *desc, uint16_t 
         dig_idx = idx;
         mode_sets = 0;
         // Windows' sequence: GET feature 0x0A (contact count max), SET feature 0x21 = 21 02 00 twice, 7 ms apart.
-        if (!tuh_hid_get_report(daddr, idx, CONTACT_MAX_ID, HID_REPORT_TYPE_FEATURE, feat_buf, 2)) {
+        if (!tuh_hid_get_report(daddr, idx, XT_FEATURE_CONTACT_MAX, HID_REPORT_TYPE_FEATURE, feat_buf, 2)) {
             blog("get 0x0A failed to queue, switching without it\r\n");
             queue_mode_set();
         }
@@ -244,11 +262,10 @@ void tuh_hid_umount_cb(uint8_t daddr, uint8_t idx)
 
 void tuh_hid_get_report_complete_cb(uint8_t daddr, uint8_t idx, uint8_t report_id, uint8_t report_type, uint16_t len)
 {
-    (void)report_type;
+    (void)daddr; (void)idx; (void)report_type;
     blog("get feature 0x%02x: len %u data %02x %02x\r\n", report_id, len, feat_buf[0], feat_buf[1]);
-    if (report_id == CONTACT_MAX_ID) {
-        if (len >= 2 && feat_buf[0] == CONTACT_MAX_ID) contact_max = feat_buf[1];
-        (void)daddr; (void)idx;
+    if (report_id == XT_FEATURE_CONTACT_MAX) {
+        if (len >= 2 && feat_buf[0] == XT_FEATURE_CONTACT_MAX) contact_max = feat_buf[1];
         queue_mode_set();
     }
 }
@@ -257,7 +274,7 @@ void tuh_hid_set_report_complete_cb(uint8_t daddr, uint8_t idx, uint8_t report_i
 {
     (void)daddr; (void)idx; (void)report_type;
     blog("set feature 0x%02x: len %u\r\n", report_id, len);
-    if (report_id == INPUT_MODE_ID && ++mode_sets == 1) {
+    if (report_id == XT_FEATURE_INPUT_MODE && ++mode_sets == 1) {
         second_set_at = make_timeout_time_ms(7);
         second_set_pending = true;
     }
@@ -265,7 +282,7 @@ void tuh_hid_set_report_complete_cb(uint8_t daddr, uint8_t idx, uint8_t report_i
 
 void tuh_hid_report_received_cb(uint8_t daddr, uint8_t idx, const uint8_t *report, uint16_t len)
 {
-    if (len > 0 && report[0] == DIGITIZER_REPORT_ID && idx == dig_idx) {
+    if (len > 0 && report[0] == XT_REPORT_MULTITOUCH && idx == dig_idx) {
         if (count_0d++ < 3) blog("first 0x0D reports arriving (%u bytes, %u contacts)\r\n", len, report[len - 1]);
         report_msg_t m = {.len = (uint8_t)(len > sizeof m.data ? sizeof m.data : len)};
         memcpy(m.data, report, m.len);
@@ -310,11 +327,11 @@ uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id, hid_report_t
                                uint16_t reqlen)
 {
     (void)instance;
-    if (report_type == HID_REPORT_TYPE_FEATURE && report_id == CONTACT_MAX_ID && reqlen >= 1) {
+    if (report_type == HID_REPORT_TYPE_FEATURE && report_id == XT_FEATURE_CONTACT_MAX && reqlen >= 1) {
         buffer[0] = contact_max;
         return 1;
     }
-    if (report_type == HID_REPORT_TYPE_FEATURE && report_id == INPUT_MODE_ID && reqlen >= 2) {
+    if (report_type == HID_REPORT_TYPE_FEATURE && report_id == XT_FEATURE_INPUT_MODE && reqlen >= 2) {
         buffer[0] = 0x02;
         buffer[1] = 0x00;
         return 2;
@@ -338,11 +355,7 @@ static void run_command(const char *line)
     if (strcmp(line, "BOOT") == 0 || strcmp(line, "UPDATE") == 0) {
         boot_no_drive = strcmp(line, "UPDATE") == 0;
         boot_confirmed = false;
-        boot_hold_logs = 0;
-        boot_holding = false;   // a hold left over from an earlier window must not count (read on core 1, set before arming)
-        boot_armed_until_us = time_us_64() + BOOT_ARM_MS * 1000ull;
-        blog("update armed (touch paused): hold %d fingers still on the Xeneon Edge for %d s within %d s\r\n", BOOT_FINGERS,
-             BOOT_HOLD_MS / 1000, BOOT_ARM_MS / 1000);
+        arm_request = true;   // core 1 arms, resets its hold state and logs
     } else if (strcmp(line, "MODE") == 0) {
         reswitch_requested = true;   // handled on core 1
     }
@@ -394,10 +407,6 @@ int main(void)
             sleep_ms(50);
             reset_usb_boot(0, boot_no_drive ? 1 : 0);   // 1: disable the mass storage interface
         }
-        if (boot_armed_until_us && time_us_64() > boot_armed_until_us) {
-            boot_armed_until_us = 0;
-            blog("update not confirmed in time: disarmed, touch resumed\r\n");
-        }
 
         if (!have_pending) have_pending = queue_try_remove(&report_q, &pending);
         if (have_pending && tud_mounted() && tud_hid_ready()) {
@@ -430,9 +439,9 @@ int main(void)
                 while (true) tight_loop_contents();
             }
             failed_before = failed_now;
-            blog("status %s: digitizer %s, lines GP%d/%d=%d%d GP2/3=%d%d, 0x0D %lu, other %lu, fwd %lu, drop %lu, failed %lu, ghost-lifts %lu, mouse %lu, re-switch %lu\r\n",
+            blog("status %s: digitizer %s, lines GP%d/%d=%d%d, 0x0D %lu, other %lu, fwd %lu, drop %lu, failed %lu, ghost-lifts %lu, mouse %lu, re-switch %lu\r\n",
                  BRIDGE_VERSION, dig_idx != 0xff ? "up" : "down", BRIDGE_HOST_DP_PIN, BRIDGE_HOST_DP_PIN + 1,
-                 gpio_get(BRIDGE_HOST_DP_PIN), gpio_get(BRIDGE_HOST_DP_PIN + 1), gpio_get(2), gpio_get(3), (unsigned long)count_0d, (unsigned long)count_other,
+                 gpio_get(BRIDGE_HOST_DP_PIN), gpio_get(BRIDGE_HOST_DP_PIN + 1), (unsigned long)count_0d, (unsigned long)count_other,
                  (unsigned long)count_forwarded, (unsigned long)count_dropped,
                  (unsigned long)count_failed, (unsigned long)count_ghost,
                  (unsigned long)count_mouse, (unsigned long)count_reswitch);

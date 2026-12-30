@@ -92,6 +92,11 @@ kern_return_t IMPL(XeneonTouchMT, Start)
     return kIOReturnSuccess;
 }
 
+kern_return_t IMPL(XeneonTouchMT, PushPointer)
+{
+    return XeneonPushPointerSteps(this, steps);
+}
+
 kern_return_t IMPL(XeneonTouchMT, Stop)
 {
     LOG("stopping");

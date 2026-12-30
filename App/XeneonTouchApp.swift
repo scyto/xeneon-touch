@@ -125,6 +125,7 @@ enum Versions {
         let s = IOKitLookup.bridgeDevice()
         guard s != 0 else { return nil }
         defer { IOObjectRelease(s) }
+        if let port = IOKitLookup.locationID(s), port != BridgeUpdater.lastBridgePort { BridgeUpdater.lastBridgePort = port }
         return IOKitLookup.stringProperty(s, "USB Serial Number")
     }
 }
@@ -186,6 +187,7 @@ final class AppModel {
     let agent = XeneonAgent()
     let dockGuard = DockGuard.shared
     private init() {
+        BridgeUpdater.shared.onFinish = { [agent] in agent.scheduleRefresh(after: 0.5) }
         DispatchQueue.main.async {
             self.agent.start()
             self.installer.refreshInstalled()
@@ -268,7 +270,8 @@ private struct StatusRows: View {
                   title: "Driver", detail: installer.installed)
         if dock.enabled && dock.dockElsewhere {
             StatusRow(symbol: "dock.rectangle", color: .orange, title: "Dock",
-                      detail: "The Dock is on another display. Push the pointer down at a part of the main display's bottom edge with no screen below it to bring it back.")
+                      detail: "The Dock is on another display.")
+            Button("Bring the Dock back") { dock.bringBack() }
         }
         if bridge.busy || bridge.state != .idle {
             let ok: Bool = { if case .done = bridge.state { return true }; return false }()
@@ -412,7 +415,7 @@ private struct SettingsView: View {
                 Toggle("Start at login", isOn: Binding(get: { agent.startAtLogin }, set: { agent.setStartAtLogin($0) }))
                 if !agent.loginItemError.isEmpty { Text(agent.loginItemError).font(.caption).foregroundStyle(.secondary) }
                 Toggle("Keep the Dock on the main display", isOn: $dock.enabled)
-                Text("Stops the Dock jumping to the Xeneon Edge when the pointer or a touch reaches its bottom edge.").font(.caption).foregroundStyle(.secondary)
+                Text("Stops the Dock jumping to the Xeneon Edge when the pointer reaches its bottom edge. If macOS moves it there anyway (after sleep), the app briefly moves the pointer to bring it back once the mouse is idle.").font(.caption).foregroundStyle(.secondary)
                 Text("Keeps touch configured and recovers the Xeneon Edge's HDMI input automatically.").font(.caption).foregroundStyle(.secondary)
             }
         }

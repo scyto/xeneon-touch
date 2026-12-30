@@ -31,6 +31,15 @@ int main(void)
     memcpy(moved, five, sizeof five);
     moved[1 + 4 * XT_CONTACT_SIZE] = 0x40;      // finger 4 lifted
     CHECK(!report_fingers_still(five, moved, sizeof five, 300));
+    /* a finger lifting mid-hold breaks the hold; a sixth finger added doesn't */
+    uint8_t lifted[XT_MULTITOUCH_REPORT_LEN];
+    memcpy(lifted, five, sizeof five);
+    lifted[1 + 0 * XT_CONTACT_SIZE] &= (uint8_t)~1;
+    CHECK(!report_fingers_still(five, lifted, sizeof five, 300));
+    uint8_t six[XT_MULTITOUCH_REPORT_LEN];
+    memcpy(six, five, sizeof five);
+    six[1 + 5 * XT_CONTACT_SIZE] = (uint8_t)(5 << 4 | 1);
+    CHECK(report_fingers_still(five, six, sizeof five, 300));
     printf("bridge report logic: %s\n", failures ? "FAILED" : "ok");
     return failures ? 1 : 0;
 }

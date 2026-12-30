@@ -19,7 +19,7 @@ enum USBReconnect {
     // Re-enumerates the Pico bridge if attached, else the Xeneon Edge's touch controller. Returns true on success.
     @discardableResult
     static func touchDevice() -> Bool {
-        for d in IOKitLookup.bridges + [IOKitLookup.controller] where reenumerate(vid: d.vid, pid: d.pid) { return true }
+        for d in [IOKitLookup.bridge, IOKitLookup.controller] where reenumerate(vid: d.vid, pid: d.pid) { return true }
         return false
     }
 

@@ -97,14 +97,8 @@ final class Picoboot {
     @discardableResult
     private func command(_ cmd: Cmd, _ what: String, args: [UInt32] = [], argBytes: Int? = nil,
                          transferLength: Int = 0, out: Data? = nil) throws -> Data {
-        var h = Data(count: 32)
-        func put(_ v: UInt32, _ at: Int) { withUnsafeBytes(of: v.littleEndian) { h.replaceSubrange(at..<(at + 4), with: $0) } }
-        put(Self.magic, 0); put(token, 4); token &+= 1
-        h[8] = cmd.rawValue
-        h[9] = UInt8(argBytes ?? args.count * 4)
-        put(UInt32(transferLength), 12)
-        for (i, a) in args.enumerated() { put(a, 16 + i * 4) }
-        try send(pipeOut, NSMutableData(data: h), 32, "\(what) (command)")
+        try send(pipeOut, NSMutableData(data: header(cmd, args: args, argBytes: argBytes, transferLength: transferLength)),
+                 32, "\(what) (command)")
         var result = Data()
         let isIn = cmd.rawValue & 0x80 != 0
         if transferLength > 0 {
@@ -118,6 +112,18 @@ final class Picoboot {
         }
         try send(isIn ? pipeOut : pipeIn, NSMutableData(), 0, "\(what) (acknowledgement)")
         return result
+    }
+
+    // The 32-byte command header (boot/picoboot.h `struct picoboot_cmd`), little endian.
+    private func header(_ cmd: Cmd, args: [UInt32], argBytes: Int? = nil, transferLength: Int = 0) -> Data {
+        var h = Data(count: 32)
+        func put(_ v: UInt32, _ at: Int) { withUnsafeBytes(of: v.littleEndian) { h.replaceSubrange(at..<(at + 4), with: $0) } }
+        put(Self.magic, 0); put(token, 4); token &+= 1
+        h[8] = cmd.rawValue
+        h[9] = UInt8(argBytes ?? args.count * 4)
+        put(UInt32(transferLength), 12)
+        for (i, a) in args.enumerated() { put(a, 16 + i * 4) }
+        return h
     }
 
     private func send(_ pipe: IOUSBHostPipe, _ data: NSMutableData, _ expected: Int, _ what: String) throws {
@@ -149,11 +155,6 @@ final class Picoboot {
             done += 1; progress(done / total)
         }
         // REBOOT2: normal boot after 500 ms. The board drops off USB, so don't wait for an acknowledgement.
-        var h = Data(count: 32)
-        func put(_ v: UInt32, _ at: Int) { withUnsafeBytes(of: v.littleEndian) { h.replaceSubrange(at..<(at + 4), with: $0) } }
-        put(Self.magic, 0); put(token, 4)
-        h[8] = Cmd.reboot2.rawValue; h[9] = 16
-        put(0, 16); put(500, 20)
-        try send(pipeOut, NSMutableData(data: h), 32, "Restart")
+        try send(pipeOut, NSMutableData(data: header(.reboot2, args: [0, 500, 0, 0])), 32, "Restart")
     }
 }

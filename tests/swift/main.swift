@@ -1,5 +1,6 @@
 // Tests for App/Logic.swift. Build: see scripts/test.sh.
 import Foundation
+import CoreGraphics
 
 var failures = 0
 func check(_ c: Bool, _ what: String, line: Int = #line) { if !c { print("FAIL line \(line): \(what)"); failures += 1 } }
@@ -66,6 +67,44 @@ check(UF2.sectors(pages) == [0x1000_0000, 0x1000_1000], "sectors to erase")
 check((try? UF2.pages(Data(count: 100))) == nil, "rejects non-UF2")
 check((try? UF2.pages(uf2Block(0x2000_0000))) == nil, "rejects a block outside flash")
 check((try? UF2.pages(uf2Block(0x1000_0000, family: 0x1234))) == nil, "no pages for another chip")
+
+// Dock: free stretch of the main display's bottom edge (Cocoa coordinates: main at 0,0; Xeneon Edge below it)
+let mainFrame = CGRect(x: 0, y: 0, width: 3840, height: 1620)
+check(freeBottomEdge(main: mainFrame, others: []) == 0...3840, "nothing below")
+check(freeBottomEdge(main: mainFrame, others: [CGRect(x: 795, y: -720, width: 2560, height: 720)]) == 0...795, "Xeneon Edge below, left gap wider")
+check(freeBottomEdge(main: mainFrame, others: [CGRect(x: 0, y: -720, width: 3820, height: 720)]) == nil, "gap under 40 pt")
+check(freeBottomEdge(main: mainFrame, others: [CGRect(x: 0, y: -720, width: 1000, height: 720), CGRect(x: 1500, y: -720, width: 2340, height: 720)]) == 1000...1500, "two below")
+check(freeBottomEdge(main: mainFrame, others: [CGRect(x: 3840, y: 0, width: 1920, height: 1080)]) == 0...3840, "display beside, not below")
+check(freeBottomEdge(main: mainFrame, others: [CGRect(x: 4000, y: -720, width: 2560, height: 720)]) == 0...3840, "below but not overlapping")
+
+// Dock: when to bring it back
+let base = DockReturnState(dockElsewhere: true, dockAtBottom: true, secondsSinceLastTry: 60, closeWatch: false,
+                           buttonHeld: false, mouseIdle: true, failures: 0)
+check(shouldBringDockBack(base), "idle, elsewhere")
+var st = base; st.dockElsewhere = false; check(!shouldBringDockBack(st), "Dock already home")
+st = base; st.dockAtBottom = false; check(!shouldBringDockBack(st), "Dock on the side")
+st = base; st.mouseIdle = false; check(!shouldBringDockBack(st), "mouse in use")
+st = base; st.mouseIdle = false; st.closeWatch = true; check(shouldBringDockBack(st), "close watch ignores movement")
+st = base; st.closeWatch = true; st.buttonHeld = true; check(!shouldBringDockBack(st), "never during a drag")
+st = base; st.secondsSinceLastTry = 5; check(!shouldBringDockBack(st), "retry gap")
+st = base; st.failures = 3; check(!shouldBringDockBack(st), "gives up after 3 failures")
+
+// Display registry names
+check(displayIDPrefix(vendor: 0x0E58, product: 0xED00) == "0E5800ED", "Xeneon Edge prefix")
+check(displayIDPrefix(vendor: 0x4F2E, product: 0x3000) == "4F2E0030", "placeholder prefix")
+check(displayIDPrefix(vendor: 0x1E6D, product: 0x7861) == "1E6D6178", "LG prefix")
+check(controllerName(fromServiceParent: "dispext2:dcpav-service-epic:0") == "dispext2", "AV service parent")
+check(controllerName(fromServiceParent: "AFKEPInterfaceServiceKextV2") == nil, "other parent")
+check(controllerName(fromRegistryPath: "IOService:/AppleARMPE/arm-io@10F00000/AppleSoCIO/dispext2@0/IOMobileFramebufferShim") == "dispext2", "framebuffer path")
+check(controllerName(fromRegistryPath: "IOService:/AppleARMPE/arm-io@10F00000/AppleSoCIO/disp0@88000000/IOMobileFramebufferShim") == "disp0", "built-in path")
+check(controllerName(fromRegistryPath: "IOService:/AppleARMPE/arm-io@10F00000/AppleSoCIO/dispext0-expert@B23AC058/x") == nil, "not a controller node")
+
+// More bridge update and UF2 cases
+check(bridgeUpdateAvailable(installed: "v0.2.9", bundled: "v0.2.10"), "v0.2.10 newer than v0.2.9")
+check(!bridgeUpdateAvailable(installed: "v0.2.10", bundled: "v0.2.9"), "v0.2.9 older than v0.2.10")
+check((try? UF2.pages(uf2Block(0x1000_0000, flags: 0x2001))) == nil, "not-main-flash block only: no pages")
+check((try? UF2.pages(Data(count: 513))) == nil, "size not a multiple of 512")
+check((try? UF2.pages(uf2Block(0x10FF_FF80))) == nil, "page running past the end of flash")
 
 print("app logic: \(failures == 0 ? "ok" : "FAILED")")
 exit(failures == 0 ? 0 : 1)
