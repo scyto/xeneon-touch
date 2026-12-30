@@ -1,5 +1,8 @@
 import AppKit
 import IOKit
+import os
+
+private let log = Logger(subsystem: "com.alexbal.XeneonTouch", category: "DockGuard")
 
 // Keeps the Dock on the main display, and brings it back when macOS moves it anyway (after sleep, display changes).
 // With "Displays have separate Spaces" on, macOS moves a bottom Dock to whichever display the pointer rests on the
@@ -144,9 +147,11 @@ final class DockGuard: ObservableObject {
     // that leave the Dock where it was count towards giving up.
     func bringBack(automatic: Bool = false) {
         lastReturn = Date()
+        if !automatic { failures = 0 }
         guard !pushing, let main = NSScreen.screens.first,
               let free = freeBottomEdge(main: main.frame, others: NSScreen.screens.dropFirst().map(\.frame)) else {
             if automatic { failures += 1 }
+            log.info("bring-back skipped: \(self.pushing ? "already pushing" : "no free bottom edge", privacy: .public)")
             return
         }
         let f = main.frame
@@ -162,17 +167,22 @@ final class DockGuard: ObservableObject {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleSeconds) {
                 guard let self else { return }
-                // Put the pointer back only if it is still where we left it (the user didn't grab the mouse).
+                // Put the pointer back only if it is still where we left it. If the user moved it, the push was most
+                // likely pulled off the edge: that doesn't count as a failure, and the next check soon tries again.
                 let now = CGEvent(source: nil)?.location ?? edge
-                if abs(now.x - edge.x) < 3 && abs(now.y - edge.y) < 3 {
+                let interrupted = abs(now.x - edge.x) >= 3 || abs(now.y - edge.y) >= 3
+                if !interrupted {
                     CGWarpMouseCursorPosition(home)
                     CGAssociateMouseAndMouseCursorPosition(1)
                 }
                 self.pushing = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                // The Dock takes a moment to slide over; look after it has had time to.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                     let stillElsewhere = Self.dockOnOtherDisplay()
-                    if automatic && (result != kIOReturnSuccess || stillElsewhere) { self.failures += 1 }
+                    if stillElsewhere && interrupted { self.lastReturn = Date().addingTimeInterval(-Self.retryGap + 2) }
+                    else if automatic && (result != kIOReturnSuccess || stillElsewhere) { self.failures += 1 }
                     if !stillElsewhere { self.failures = 0 }
+                    log.info("bring-back \(automatic ? "automatic" : "manual", privacy: .public): driver 0x\(String(result, radix: 16), privacy: .public), \(interrupted ? "pointer moved during push" : "pointer untouched", privacy: .public), Dock \(stillElsewhere ? "still elsewhere" : "back on main display", privacy: .public), failures \(self.failures)")
                     self.slowCheck()
                 }
             }
