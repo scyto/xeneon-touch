@@ -140,9 +140,9 @@ func freeBottomEdge(main f: CGRect, others: [CGRect], minWidth: CGFloat = 40) ->
     return b
 }
 
-// Whether to bring the Dock back now. It acts even while the mouse moves (the pointer is frozen for the push), but never
-// while a button is held, so a drag is never broken. Retries are spaced out and stop after `maxFailures` attempts that
-// left the Dock where it was, until the next wake, display change or toggle.
+// Whether to bring the Dock back now. Right after the displays come back (close watch) it acts even while the mouse
+// moves, never while a button is held; otherwise only once the mouse is idle. Retries are spaced out and stop after
+// `maxFailures` attempts that left the Dock where it was, until the next wake, display change or toggle.
 struct DockReturnState {
     var dockElsewhere: Bool
     var dockAtBottom: Bool
@@ -155,7 +155,7 @@ struct DockReturnState {
 
 func shouldBringDockBack(_ s: DockReturnState, retryGap: Double = 10, maxFailures: Int = 3) -> Bool {
     guard s.dockElsewhere, s.dockAtBottom, s.failures < maxFailures, s.secondsSinceLastTry > retryGap else { return false }
-    return !s.buttonHeld
+    return s.closeWatch ? !s.buttonHeld : s.mouseIdle
 }
 
 // MARK: - Display registry names

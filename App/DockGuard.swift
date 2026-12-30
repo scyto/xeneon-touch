@@ -20,7 +20,7 @@ final class DockGuard: ObservableObject {
     // Timings
     private static let slowCheckInterval = 5.0      // Dock position check
     private static let closeWatchSeconds = 45.0     // after displays come back: check every second for this long
-    private static let idleSeconds = 2.0            // (kept for the decision state; returns no longer wait for idle)
+    private static let idleSeconds = 2.0            // mouse idle before an automatic return outside the close watch
     private static let retryGap = 10.0              // between automatic returns
     private static let maxFailures = 3              // automatic returns that left the Dock elsewhere, before giving up
     private static let pushSteps: UInt64 = 40       // driver push; see XT_PUSH_POINTER_* in XeneonProtocol.h
@@ -159,8 +159,7 @@ final class DockGuard: ObservableObject {
         let edge = CGPoint(x: (free.lowerBound + free.upperBound) / 2, y: f.maxY - f.minY - 2)
         pushing = true
         CGWarpMouseCursorPosition(edge)
-        // Freeze the pointer against the user's mouse for the push, so moving the mouse can't drag it off the edge.
-        CGAssociateMouseAndMouseCursorPosition(0)
+        CGAssociateMouseAndMouseCursorPosition(1)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = IOKitLookup.withConfigConnection { conn in
                 var input = [Self.pushSteps]
@@ -172,8 +171,10 @@ final class DockGuard: ObservableObject {
                 // likely pulled off the edge: that doesn't count as a failure, and the next check soon tries again.
                 let now = CGEvent(source: nil)?.location ?? edge
                 let interrupted = abs(now.x - edge.x) >= 3 || abs(now.y - edge.y) >= 3
-                if !interrupted { CGWarpMouseCursorPosition(home) }
-                CGAssociateMouseAndMouseCursorPosition(1)   // unfreeze
+                if !interrupted {
+                    CGWarpMouseCursorPosition(home)
+                    CGAssociateMouseAndMouseCursorPosition(1)
+                }
                 self.pushing = false
                 // The Dock takes a moment to slide over; look after it has had time to.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
