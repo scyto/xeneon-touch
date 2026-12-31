@@ -82,6 +82,9 @@ static class Logic
         return known.Count == 1 ? known[0] : null;
     }
 
+    /// <summary>Whether to reset the HDMI input: not by itself when the override has put the resolution right, only when the user asks.</summary>
+    public static bool NeedsReset(MonitorInfo placeholder, bool asked) => asked || !placeholder.OffersNative;
+
     /// <summary>
     /// A placeholder that may be the Xeneon Edge, on an output where it hasn't been seen. Only the user can say, so nothing
     /// happens to it until they choose the reset. If it is the Xeneon Edge, that brings the real EDID, and the output is known.

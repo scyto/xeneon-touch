@@ -144,12 +144,17 @@ administrator needed). Measured on Windows, in seconds after the placeholder app
 - Attempts at 7, 11 and 15 s didn't take: the Xeneon Edge went to USB-C and back but kept the placeholder. Attempts from
   22 s on worked. The app starts at 20 s.
 - Nothing found over DDC/CI says when it's ready. Of 14 VCP values, the last change was at 9 s.
-- It reports USB-C (VCP `0x60`) about 1 s after the switch. It can go back to HDMI then; the 5 s stay isn't needed.
+- It reports USB-C (VCP `0x60`) about 1 s after the switch, and stops answering for a moment about 5 s after it. The app goes
+  back to HDMI then. Going back after 1 s often worked, but once the picture didn't return until the KVM between the PC and
+  the Xeneon Edge was restarted. With the 5 s stay it returned 4 times out of 4 on the same cabling, though each time from
+  the real EDID, not the placeholder.
 - The placeholder goes 10 s after the switch back to HDMI, and the real EDID comes 2 s later.
 
 After that, the app skips the reset. An EDID override (`EDID_OVERRIDE` under the placeholder's `Device Parameters`, values `0`
 and `1` holding the real EDID's two blocks) makes it offer 2560 × 720 as soon as the display connects, and the Xeneon Edge
-shows it. No reset, no blackout. Windows still treats the placeholder as another monitor (`SYN3000`), with its own
+shows it. No reset, no blackout. If Windows takes the override while the app waits to reset, the app leaves the input alone.
+iCUE finds the Xeneon Edge by its real ID, so with the placeholder it says "HDMI Not Connected" and its widgets don't
+work. **Correct incorrect EDID** in the tray menu (off by default) makes the app reset the input for that too. Windows still treats the placeholder as another monitor (`SYN3000`), with its own
 resolution, position and touch mapping, so the app sets those. The key can only be added once Windows has seen the
 placeholder on that output.
 

@@ -7,7 +7,7 @@ namespace XeneonTouch;
 /// and back to HDMI. It re-initialises HDMI about 10 s later and Windows reads the real EDID. Each step waits for what
 /// the display reports rather than for a fixed time; the times below are limits.
 /// </summary>
-sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<string> status)
+sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, bool asked, Action<string> status)
 {
     const byte VcpInput = 0x60, VcpPower = 0xD6;
     const byte InputUsbC = 0x0F, InputHdmi = 0x11;
@@ -18,6 +18,8 @@ sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<
     // failed, tries from 22 s on worked.
     static readonly TimeSpan BootWait = TimeSpan.FromSeconds(20);
     static readonly TimeSpan ConfirmLimit = TimeSpan.FromSeconds(3);    // it reports USB-C within about 1 s
+    static readonly TimeSpan SettleMin = TimeSpan.FromSeconds(3);       // then stops answering for a moment about 5 s after the
+    static readonly TimeSpan SettleLimit = TimeSpan.FromSeconds(6);     // switch; a failed read sooner than this isn't that
     static readonly TimeSpan ReinitLimit = TimeSpan.FromSeconds(13);    // the placeholder goes 10 s after the switch to HDMI
     static readonly TimeSpan BackOnHdmiLimit = TimeSpan.FromSeconds(1.5); // reports HDMI but the placeholder stays: no re-init
     static readonly TimeSpan ReturnLimit = TimeSpan.FromSeconds(15);    // the real EDID follows about 2 s after that
@@ -34,12 +36,14 @@ sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<
         Note("placeholder seen");
         while (Age >= 0 && Age < BootWait.TotalSeconds)
         {
-            if (Placeholder() == null) return Gone();
+            if (Placeholder() is not { } waiting) return Gone();
+            if (!Logic.NeedsReset(waiting, asked)) return Corrected();
             Thread.Sleep(250);
         }
         for (int attempt = 1; attempt <= MaxAttempts; attempt++)
         {
             if (Placeholder() is not { } monitor) return Gone();
+            if (!Logic.NeedsReset(monitor, asked)) return Corrected();
             status($"Wrong EDID: resetting the HDMI input (attempt {attempt})…");
             Note($"attempt {attempt}");
             if (Attempt(monitor)) { Note("real EDID back"); return true; }
@@ -69,6 +73,13 @@ sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<
         return Native.TakeSnapshot().Real != null;
     }
 
+    /// <summary>Windows took the override after all, which can be several seconds after the display came.</summary>
+    static bool Corrected()
+    {
+        Log.Write("the override put the resolution right: no reset");
+        return false;
+    }
+
     bool Attempt(MonitorInfo monitor)
     {
         var ddc = Native.Ddc.Open(monitor);
@@ -92,10 +103,12 @@ sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<
                 Thread.Sleep(300);
                 confirmed = ddc.Write(VcpInput, InputUsbC) && WaitForInput(ddc, InputUsbC);
                 Note(confirmed ? "switched to USB-C" : "didn't switch to USB-C");
+                // Going back sooner once left it off until the KVM between it and the PC was restarted.
+                if (confirmed) Note(WaitForSettled(ddc) ? "settled on USB-C" : "gave no sign of settling");
             }
             finally { BackToHdmi(ref ddc, Logic.Connector(monitor.Path)); }
             Note("sent back to HDMI");
-            return confirmed && ddc != null && WaitForReal(ddc);
+            return confirmed && ddc != null && WaitForReal(ddc, monitor.Path);
         }
         finally { ddc?.Dispose(); }
     }
@@ -111,8 +124,19 @@ sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<
         return false;
     }
 
+    static bool WaitForSettled(Native.Ddc ddc)
+    {
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < SettleLimit)
+        {
+            if (ddc.Read(VcpInput) == null && clock.Elapsed > SettleMin) return true;
+            Thread.Sleep(50);
+        }
+        return false;
+    }
+
     /// <summary>Waits for the placeholder to go and the real EDID to come, giving up as soon as it's clear they won't.</summary>
-    bool WaitForReal(Native.Ddc ddc)
+    bool WaitForReal(Native.Ddc ddc, string placeholder)
     {
         var clock = Stopwatch.StartNew();
         TimeSpan? onHdmiSince = null, goneAt = null;
@@ -122,7 +146,7 @@ sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<
             var s = Native.TakeSnapshot();
             if (s.Real != null) return true;
             var now = clock.Elapsed;
-            if (Logic.FindPlaceholder(s, knownConnectors()) == null)
+            if (!s.Monitors.Any(m => m.Path == placeholder))   // the display itself: its touch goes sooner
             {
                 if (goneAt == null) { goneAt = now; Note("placeholder gone"); }
                 if (now - goneAt > ReturnLimit) { Note("the display didn't come back"); return false; }

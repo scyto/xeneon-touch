@@ -8,9 +8,10 @@ namespace XeneonTouch;
 sealed class TrayApp : ApplicationContext
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunValue = "XeneonTouch";
-    const string SettingsKey = @"Software\XeneonTouch", AlwaysOnValue = "AlwaysOn", StartValue = "StartAtSignIn";
+    const string SettingsKey = @"Software\XeneonTouch", AlwaysOnValue = "AlwaysOn", CorrectEdidValue = "CorrectEdid", StartValue = "StartAtSignIn";
     public const string ExitEvent = @"Local\XeneonTouch.Exit";          // set by a newer copy that wants to replace this one
     const int PollMs = 1000;
+    const int CorrectTries = 2;                                         // resets for the real EDID alone, until it comes back
     const int OffPolls = 5;                                             // it's out of the desktop for a moment while displays reconnect
     const int LayoutPolls = 10;                                         // a layout that stays this long is the user's, so save it
     const int WrongMonitorPolls = 12;                                   // touch goes elsewhere for a moment when the display reconnects
@@ -20,7 +21,7 @@ sealed class TrayApp : ApplicationContext
     readonly NotifyIcon tray;
     readonly System.Windows.Forms.Timer timer = new() { Interval = PollMs };
     readonly ToolStripMenuItem pictureLine = new() { Enabled = false }, touchLine = new() { Enabled = false };
-    readonly ToolStripMenuItem turnOnItem, setupItem, removeItem, mapItem, recoverItem, alwaysOnItem, startItem, exitItem;
+    readonly ToolStripMenuItem turnOnItem, setupItem, removeItem, mapItem, recoverItem, alwaysOnItem, correctEdidItem, startItem, exitItem;
     readonly Icon ok = DrawIcon(Color.FromArgb(0x3D, 0xB8, 0x6A)), attention = DrawIcon(Color.Orange), off = DrawIcon(Color.Gray);
     readonly SynchronizationContext ui;
     readonly EventWaitHandle exitEvent = new(false, EventResetMode.AutoReset, ExitEvent);
@@ -33,7 +34,7 @@ sealed class TrayApp : ApplicationContext
     string currentLayout = "";
     string? recoveryText;        // set while a recovery runs
     bool setUp, recovering, recoveryFailed, busy;
-    int offPolls, turnOnTries, layoutPolls, wrongMonitorPolls, strangerPolls, applyTries, overrideTries, modeTries;
+    int offPolls, turnOnTries, layoutPolls, wrongMonitorPolls, strangerPolls, applyTries, overrideTries, modeTries, correctTries;
     DateTime nextApply;
     Action? balloonClick;
 
@@ -45,18 +46,22 @@ sealed class TrayApp : ApplicationContext
         setupItem = new("Set up (asks for an administrator)", null, (_, _) => SetUp());
         removeItem = new("Remove", null, (_, _) => Remove());
         mapItem = new("Map touch to the Xeneon Edge", null, (_, _) => MapTouch());
-        recoverItem = new("Reset the Xeneon Edge's HDMI input", null, (_, _) => Recover());
+        recoverItem = new("Reset the Xeneon Edge's HDMI input", null, (_, _) => Recover(asked: true));
         alwaysOnItem = new("Always turn on the Xeneon Edge", null, (_, _) => AlwaysOn = !AlwaysOn);
+        correctEdidItem = new("Correct incorrect EDID", null, (_, _) => { CorrectEdid = !CorrectEdid; correctTries = 0; Poll(); })
+        {
+            ToolTipText = "Resets the HDMI input to bring the real EDID back, even when the resolution is right. iCUE needs it for widgets. The screen goes black once.",
+        };
         startItem = new("Start at sign-in", null, (_, _) => StartAtSignIn = !StartAtSignIn);
         exitItem = new("Exit", null, (_, _) => ExitThread());
         var menu = new ContextMenuStrip();
         menu.Items.AddRange([
             new ToolStripMenuItem($"Xeneon Touch {Log.Version}") { Enabled = false }, pictureLine, touchLine,
             new ToolStripSeparator(), turnOnItem, setupItem, mapItem, recoverItem,
-            new ToolStripSeparator(), alwaysOnItem, startItem,
+            new ToolStripSeparator(), alwaysOnItem, correctEdidItem, startItem,
             new ToolStripMenuItem("Open log", null, (_, _) => Process.Start(new ProcessStartInfo(Log.File) { UseShellExecute = true })),
             removeItem, exitItem]);
-        menu.Opening += (_, _) => { Poll(); startItem.Checked = StartAtSignIn; alwaysOnItem.Checked = AlwaysOn; };
+        menu.Opening += (_, _) => { Poll(); startItem.Checked = StartAtSignIn; alwaysOnItem.Checked = AlwaysOn; correctEdidItem.Checked = CorrectEdid; };
 
         tray = new() { ContextMenuStrip = menu, Icon = off, Text = "Xeneon Touch", Visible = true };
         tray.BalloonTipClicked += (_, _) => balloonClick?.Invoke();
@@ -95,12 +100,17 @@ sealed class TrayApp : ApplicationContext
                 Native.SetNative(xeneon!, SavedPosition(s, xeneon!));
                 KeepLayout(xeneon!);
                 break;
+            case Picture.Overridden when CorrectEdid && !recovering && correctTries < CorrectTries:
+                correctTries++;
+                Recover(asked: true);
+                break;
             case Picture.Real or Picture.Overridden:
                 recoveryFailed = false;
+                if (picture == Picture.Real) correctTries = 0;
                 KeepLayout(xeneon!);
                 break;
             case Picture.Placeholder when !recovering && !recoveryFailed && !OverrideComing(xeneon!):
-                Recover();
+                Recover(asked: CorrectEdid);
                 break;
         }
 
@@ -185,7 +195,7 @@ sealed class TrayApp : ApplicationContext
         pictureLine.Text = recoveryText ?? picture switch
         {
             Picture.Real => "Display: connected",
-            Picture.Overridden => "Display: connected (wrong EDID corrected)",
+            Picture.Overridden => "Display: connected (wrong EDID, right resolution)",
             Picture.Off => "Display: connected, but Windows isn't using it",
             Picture.Placeholder => "Display: wrong EDID. Replug its HDMI cable.",
             Picture.Unsure => "Display: may be the Xeneon Edge with a wrong EDID. Replug its HDMI cable, or reset it below.",
@@ -212,14 +222,14 @@ sealed class TrayApp : ApplicationContext
         tray.Text = tip.Length > 127 ? tip[..127] : tip;
     }
 
-    async void Recover()
+    async void Recover(bool asked)
     {
         if (recovering) return;
         recovering = true;
         // The user chose this for a display the app wasn't sure of (it never starts it by itself).
         var known = Admin.KnownConnectors();
         string[] chosen = Logic.FindUnsure(Native.TakeSnapshot(), known) is { } unsure ? [Logic.Connector(unsure.Path)] : [];
-        var recovery = new Recovery(() => [.. Admin.KnownConnectors(), .. chosen], text => ui.Post(_ => { if (recovering) { recoveryText = text; Show(); } }, null));
+        var recovery = new Recovery(() => [.. Admin.KnownConnectors(), .. chosen], asked, text => ui.Post(_ => { if (recovering) { recoveryText = text; Show(); } }, null));
         bool fixedIt = false;
         try { fixedIt = await Task.Run(recovery.Run); }
         catch (Exception e) { Log.Write("recovery: " + e); }
@@ -227,8 +237,15 @@ sealed class TrayApp : ApplicationContext
         recoveryText = null;
         recoveryFailed = !fixedIt;
         if (fixedIt) Balloon("Xeneon Edge display fixed", "It started with the wrong EDID. The right one is back.");
-        else if (Logic.PictureOf(Native.TakeSnapshot(), Admin.KnownConnectors()) is Picture.Placeholder or Picture.Unsure)
-            Balloon("Xeneon Edge has the wrong EDID", "Resetting its HDMI input didn't work. Replug its HDMI cable.");
+        else switch (Logic.PictureOf(Native.TakeSnapshot(), Admin.KnownConnectors()))
+        {
+            case Picture.Placeholder or Picture.Unsure:
+                Balloon("Xeneon Edge has the wrong EDID", "Resetting its HDMI input didn't work. Replug its HDMI cable.");
+                break;
+            case Picture.Overridden when asked:
+                Balloon("Xeneon Edge still has the wrong EDID", "The resolution is right, but the reset didn't bring the real EDID back.");
+                break;
+        }
         Poll();
     }
 
@@ -277,6 +294,13 @@ sealed class TrayApp : ApplicationContext
     {
         balloonClick = click;
         tray.ShowBalloonTip(10000, title, text, ToolTipIcon.None);
+    }
+
+    /// <summary>Reset the input for the real EDID even when the override has put the resolution right. Off unless the user turns it on.</summary>
+    static bool CorrectEdid
+    {
+        get { using var key = Registry.CurrentUser.OpenSubKey(SettingsKey); return key?.GetValue(CorrectEdidValue) is 1; }
+        set { using var key = Registry.CurrentUser.CreateSubKey(SettingsKey); key.SetValue(CorrectEdidValue, value ? 1 : 0); }
     }
 
     /// <summary>Turn the Xeneon Edge on whenever Windows leaves it out of the desktop, without asking.</summary>

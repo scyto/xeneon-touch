@@ -62,6 +62,13 @@ public class LogicTests
         Assert.Equal(Picture.Overridden, Logic.PictureOf(s with { Monitors = [.. s.Monitors.Select(m => m with { OffersNative = true })] }, Known));
     }
 
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]   // the override has put the resolution right
+    [InlineData(true, true, true)]     // but the user may still ask for the real EDID
+    public void The_app_resets_the_input_by_itself_only_for_a_wrong_resolution(bool offersNative, bool asked, bool expected) =>
+        Assert.Equal(expected, Logic.NeedsReset(new(1, Placeholder, OffersNative: offersNative), asked));
+
     [Fact]
     public void The_override_is_the_xeneon_edges_edid()
     {
