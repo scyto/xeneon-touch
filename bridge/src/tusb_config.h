@@ -12,7 +12,7 @@ int bridge_printf(const char *fmt, ...);
 #define CFG_TUD_ENABLED           1
 #define BOARD_TUD_RHPORT          0
 #define CFG_TUD_ENDPOINT0_SIZE    64
-#define CFG_TUD_HID               1
+#define CFG_TUD_HID               2     // touch, screen controls
 #define CFG_TUD_HID_EP_BUFSIZE    64
 #define CFG_TUD_CDC               1
 #define CFG_TUD_CDC_RX_BUFSIZE    64
