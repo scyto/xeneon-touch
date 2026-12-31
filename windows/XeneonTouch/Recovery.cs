@@ -7,7 +7,7 @@ namespace XeneonTouch;
 /// and back to HDMI. It re-initialises HDMI about 10 s later and Windows reads the real EDID. Each step waits for what
 /// the display reports rather than for a fixed time; the times below are limits.
 /// </summary>
-sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<string> status)
+sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, bool asked, Action<string> status)
 {
     const byte VcpInput = 0x60, VcpPower = 0xD6;
     const byte InputUsbC = 0x0F, InputHdmi = 0x11;
@@ -34,12 +34,14 @@ sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<
         Note("placeholder seen");
         while (Age >= 0 && Age < BootWait.TotalSeconds)
         {
-            if (Placeholder() == null) return Gone();
+            if (Placeholder() is not { } waiting) return Gone();
+            if (!Logic.NeedsReset(waiting, asked)) return Corrected();
             Thread.Sleep(250);
         }
         for (int attempt = 1; attempt <= MaxAttempts; attempt++)
         {
             if (Placeholder() is not { } monitor) return Gone();
+            if (!Logic.NeedsReset(monitor, asked)) return Corrected();
             status($"Wrong EDID: resetting the HDMI input (attempt {attempt})…");
             Note($"attempt {attempt}");
             if (Attempt(monitor)) { Note("real EDID back"); return true; }
@@ -67,6 +69,13 @@ sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<
     {
         Log.Write("the placeholder went away by itself");
         return Native.TakeSnapshot().Real != null;
+    }
+
+    /// <summary>Windows took the override after all, which can be several seconds after the display came.</summary>
+    static bool Corrected()
+    {
+        Log.Write("the override put the resolution right: no reset");
+        return false;
     }
 
     bool Attempt(MonitorInfo monitor)

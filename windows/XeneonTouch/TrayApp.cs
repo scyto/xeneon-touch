@@ -45,7 +45,7 @@ sealed class TrayApp : ApplicationContext
         setupItem = new("Set up (asks for an administrator)", null, (_, _) => SetUp());
         removeItem = new("Remove", null, (_, _) => Remove());
         mapItem = new("Map touch to the Xeneon Edge", null, (_, _) => MapTouch());
-        recoverItem = new("Reset the Xeneon Edge's HDMI input", null, (_, _) => Recover());
+        recoverItem = new("Reset the Xeneon Edge's HDMI input", null, (_, _) => Recover(asked: true));
         alwaysOnItem = new("Always turn on the Xeneon Edge", null, (_, _) => AlwaysOn = !AlwaysOn);
         startItem = new("Start at sign-in", null, (_, _) => StartAtSignIn = !StartAtSignIn);
         exitItem = new("Exit", null, (_, _) => ExitThread());
@@ -100,7 +100,7 @@ sealed class TrayApp : ApplicationContext
                 KeepLayout(xeneon!);
                 break;
             case Picture.Placeholder when !recovering && !recoveryFailed && !OverrideComing(xeneon!):
-                Recover();
+                Recover(asked: false);
                 break;
         }
 
@@ -212,14 +212,14 @@ sealed class TrayApp : ApplicationContext
         tray.Text = tip.Length > 127 ? tip[..127] : tip;
     }
 
-    async void Recover()
+    async void Recover(bool asked)
     {
         if (recovering) return;
         recovering = true;
         // The user chose this for a display the app wasn't sure of (it never starts it by itself).
         var known = Admin.KnownConnectors();
         string[] chosen = Logic.FindUnsure(Native.TakeSnapshot(), known) is { } unsure ? [Logic.Connector(unsure.Path)] : [];
-        var recovery = new Recovery(() => [.. Admin.KnownConnectors(), .. chosen], text => ui.Post(_ => { if (recovering) { recoveryText = text; Show(); } }, null));
+        var recovery = new Recovery(() => [.. Admin.KnownConnectors(), .. chosen], asked, text => ui.Post(_ => { if (recovering) { recoveryText = text; Show(); } }, null));
         bool fixedIt = false;
         try { fixedIt = await Task.Run(recovery.Run); }
         catch (Exception e) { Log.Write("recovery: " + e); }
