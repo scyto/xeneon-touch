@@ -4,30 +4,33 @@ namespace XeneonTouch;
 
 /// <summary>
 /// Gets the Xeneon Edge out of its placeholder EDID (see docs/how-it-works.md): over DDC/CI, switch its input to USB-C
-/// and back to HDMI. It re-initialises HDMI about 10 s later and Windows reads the real EDID.
+/// and back to HDMI. It re-initialises HDMI about 10 s later and Windows reads the real EDID. Each step waits for what
+/// the display reports rather than for a fixed time; the times below are limits.
 /// </summary>
 sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<string> status)
 {
     const byte VcpInput = 0x60, VcpPower = 0xD6;
-    const uint InputUsbC = 0x0F, InputHdmi = 0x11, PowerOn = 1;
-    const int MaxAttempts = 3;
+    const byte InputUsbC = 0x0F, InputHdmi = 0x11;
+    const uint PowerOn = 1;
+    const int MaxAttempts = 6;
 
-    // Too soon after power-up an attempt doesn't take. Measured: 11 s after the placeholder appeared failed, 23 s worked.
-    static readonly TimeSpan BootWait = TimeSpan.FromSeconds(15);
+    static readonly TimeSpan BootWait = TimeSpan.FromSeconds(5);        // from when Windows saw the display
+    static readonly TimeSpan ConfirmLimit = TimeSpan.FromSeconds(3);    // it reports USB-C within about 1 s
+    static readonly TimeSpan ReinitLimit = TimeSpan.FromSeconds(13);    // the placeholder goes 10 s after the switch to HDMI
+    static readonly TimeSpan BackOnHdmiLimit = TimeSpan.FromSeconds(3); // reports HDMI but the placeholder stays: no re-init
+    static readonly TimeSpan ReturnLimit = TimeSpan.FromSeconds(15);    // the real EDID follows about 2 s after that
 
-    // The placeholder goes away 10 s after the switch back to HDMI (measured twice). Later than this, the attempt failed.
-    static readonly TimeSpan SwitchWait = TimeSpan.FromSeconds(13);
+    DateTime seen;
+    double Age => (DateTime.UtcNow - seen).TotalSeconds;
 
     /// <summary>True when the real EDID is back.</summary>
     public bool Run()
     {
         if (Placeholder() is not { } first) return Gone();
         status("Wrong EDID: waiting for the Xeneon Edge to start…");
-        // Counted from when Windows saw the display, so there's no wait if it was there long before this app started.
-        var seen = Native.ArrivalTime(Logic.InstanceId(first.Path)) ?? DateTime.UtcNow;
-        double Age() => (DateTime.UtcNow - seen).TotalSeconds;
-        Log.Write($"placeholder is {Age():0.0} s old");
-        while (Age() >= 0 && Age() < BootWait.TotalSeconds)
+        seen = Native.ArrivalTime(Logic.InstanceId(first.Path)) ?? DateTime.UtcNow;
+        Note("placeholder seen");
+        while (Age >= 0 && Age < BootWait.TotalSeconds)
         {
             if (Placeholder() == null) return Gone();
             Thread.Sleep(250);
@@ -36,32 +39,14 @@ sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<
         {
             if (Placeholder() is not { } monitor) return Gone();
             status($"Wrong EDID: resetting the HDMI input (attempt {attempt})…");
-            // A short stay on USB-C first; the longer one is what's known to work.
-            int hold = attempt == 1 ? 3000 : 5000;
-            Log.Write($"attempt {attempt}: at {Age():0.0} s, {hold / 1000} s on USB-C");
-            if (!SwitchInput(monitor, hold)) { Thread.Sleep(3000); continue; }
-            if (WaitForReal())
-            {
-                Log.Write($"attempt {attempt} worked: real EDID back at {Age():0.0} s");
-                return true;
-            }
-            Log.Write($"attempt {attempt} didn't take");
+            Note($"attempt {attempt}");
+            if (Attempt(monitor)) { Note("real EDID back"); return true; }
+            Thread.Sleep(1000);
         }
         return Native.TakeSnapshot().Real != null;
     }
 
-    /// <summary>Waits for the real EDID, giving up early if the placeholder never goes away.</summary>
-    bool WaitForReal()
-    {
-        var clock = Stopwatch.StartNew();
-        while (clock.Elapsed < TimeSpan.FromSeconds(30))
-        {
-            if (Native.TakeSnapshot().Real != null) return true;
-            if (clock.Elapsed > SwitchWait && Placeholder() != null) return false;
-            Thread.Sleep(250);
-        }
-        return false;
-    }
+    void Note(string what) => Log.Write($"  {Age,5:0.0} s: {what}");
 
     MonitorInfo? Placeholder() => Logic.FindPlaceholder(Native.TakeSnapshot(), knownConnectors());
 
@@ -72,34 +57,80 @@ sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<
         return Native.TakeSnapshot().Real != null;
     }
 
-    static bool SwitchInput(MonitorInfo monitor, int holdMs)
+    bool Attempt(MonitorInfo monitor)
     {
         var ddc = Native.Ddc.Open(monitor);
-        if (ddc == null) { Log.Write("can't open DDC/CI to the display"); return false; }
+        if (ddc == null) { Note("can't open DDC/CI to the display"); return false; }
 
         // Only the Xeneon Edge on its HDMI input needs this. Anything else that shows the placeholder is left alone.
         var input = ddc.Read(VcpInput);
         if (input != InputHdmi)
         {
-            Log.Write($"input reads {(input is { } i ? $"0x{i:X2}" : "nothing")}, not HDMI: not switching");
+            Note($"input reads {Name(input)}, not HDMI: not switching");
             ddc.Dispose();
             return false;
         }
         try
         {
-            // It ignores input changes in standby, and goes into standby soon after losing signal, so wake it first.
-            ddc.Write(VcpPower, PowerOn);
-            Thread.Sleep(300);
-            bool switched = ddc.Write(VcpInput, InputUsbC);
-            if (switched) Thread.Sleep(holdMs); else Log.Write("switch to USB-C refused");
-            return switched;
+            bool confirmed;
+            try
+            {
+                // It ignores input changes in standby, and goes into standby soon after losing signal, so wake it first.
+                ddc.Write(VcpPower, PowerOn);
+                Thread.Sleep(300);
+                confirmed = ddc.Write(VcpInput, InputUsbC) && WaitForInput(ddc, InputUsbC);
+                Note(confirmed ? "switched to USB-C" : "didn't switch to USB-C");
+            }
+            finally { BackToHdmi(ref ddc, Logic.Connector(monitor.Path)); }
+            Note("sent back to HDMI");
+            return confirmed && ddc != null && WaitForReal(ddc);
         }
-        finally
+        finally { ddc?.Dispose(); }
+    }
+
+    static bool WaitForInput(Native.Ddc ddc, byte wanted)
+    {
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < ConfirmLimit)
         {
-            BackToHdmi(ref ddc, Logic.Connector(monitor.Path));
-            ddc?.Dispose();
+            if (ddc.Read(VcpInput) == wanted) return true;   // reads fail for a moment while it switches
+            Thread.Sleep(50);
+        }
+        return false;
+    }
+
+    /// <summary>Waits for the placeholder to go and the real EDID to come, giving up as soon as it's clear they won't.</summary>
+    bool WaitForReal(Native.Ddc ddc)
+    {
+        var clock = Stopwatch.StartNew();
+        TimeSpan? onHdmiSince = null, goneAt = null;
+        byte? last = null;
+        while (true)
+        {
+            var s = Native.TakeSnapshot();
+            if (s.Real != null) return true;
+            var now = clock.Elapsed;
+            if (Logic.FindPlaceholder(s, knownConnectors()) == null)
+            {
+                if (goneAt == null) { goneAt = now; Note("placeholder gone"); }
+                if (now - goneAt > ReturnLimit) { Note("the display didn't come back"); return false; }
+            }
+            else
+            {
+                goneAt = null;
+                if (ddc.Read(VcpInput) is { } input)
+                {
+                    if (input != last) Note($"input reads {Name(last = input)}");
+                    onHdmiSince = input == InputHdmi ? onHdmiSince ?? now : null;
+                }
+                if (now - onHdmiSince > BackOnHdmiLimit) { Note("back on HDMI without re-initialising"); return false; }
+                if (now > ReinitLimit) { Note("no re-initialisation"); return false; }
+            }
+            Thread.Sleep(100);
         }
     }
+
+    static string Name(byte? input) => input switch { InputHdmi => "HDMI", InputUsbC => "USB-C", null => "nothing", _ => $"0x{input:X2}" };
 
     /// <summary>Never leave it on USB-C: if the handle has stopped working, reopen the display on the same output.</summary>
     static void BackToHdmi(ref Native.Ddc? ddc, string connector)
