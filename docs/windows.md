@@ -11,7 +11,7 @@ The app fixes what doesn't. On a Mac? See [Xeneon Touch for Mac](mac.md).
 | --- | --- |
 | After losing power, the Xeneon Edge shows up as "Non-PnP" with the wrong resolution | Tells Windows to use the right screen details, so the picture is right within seconds |
 | Touch goes to another monitor | Points touch at the Xeneon Edge |
-| After starting the PC, Windows sees the Xeneon Edge but leaves it off | Offers to turn it on, or does it by itself |
+| After starting the PC, Windows sees the Xeneon Edge but leaves it off | Turns it on |
 | The Xeneon Edge comes back in the wrong place on the desktop | Puts all the displays back where they were |
 
 ## Install
@@ -33,8 +33,9 @@ HDMI input** in the tray menu.
 
 ## Turning the display on
 
-If Windows leaves the Xeneon Edge off, click the notification, or **Turn on the Xeneon Edge** in the tray menu. To have
-the app do it by itself, tick **Always turn on the Xeneon Edge**. Leave that off if you sometimes turn it off with Win+P.
+If Windows leaves the Xeneon Edge off, the app turns it on after a few seconds. It also does that if you turn it off with
+Win+P. If you want to do that, untick **Always turn on the Xeneon Edge** in the tray menu. The app then shows a notification
+you can click instead.
 
 The app saves the layout about 10 seconds after you change it, separately for each set of displays.
 

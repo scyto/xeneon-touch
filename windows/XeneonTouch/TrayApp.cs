@@ -47,7 +47,7 @@ sealed class TrayApp : ApplicationContext
         mapItem = new("Map touch to the Xeneon Edge", null, (_, _) => MapTouch());
         recoverItem = new("Reset the Xeneon Edge's HDMI input", null, (_, _) => Recover());
         alwaysOnItem = new("Always turn on the Xeneon Edge", null, (_, _) => AlwaysOn = !AlwaysOn);
-        startItem = new("Start at sign-in", null, (_, _) => SetStart(!StartsAtSignIn()));
+        startItem = new("Start at sign-in", null, (_, _) => StartAtSignIn = !StartAtSignIn);
         exitItem = new("Exit", null, (_, _) => ExitThread());
         var menu = new ContextMenuStrip();
         menu.Items.AddRange([
@@ -56,14 +56,14 @@ sealed class TrayApp : ApplicationContext
             new ToolStripSeparator(), alwaysOnItem, startItem,
             new ToolStripMenuItem("Open log", null, (_, _) => Process.Start(new ProcessStartInfo(Log.File) { UseShellExecute = true })),
             removeItem, exitItem]);
-        menu.Opening += (_, _) => { Poll(); startItem.Checked = StartsAtSignIn(); alwaysOnItem.Checked = AlwaysOn; };
+        menu.Opening += (_, _) => { Poll(); startItem.Checked = StartAtSignIn; alwaysOnItem.Checked = AlwaysOn; };
 
         tray = new() { ContextMenuStrip = menu, Icon = off, Text = "Xeneon Touch", Visible = true };
         tray.BalloonTipClicked += (_, _) => balloonClick?.Invoke();
 
         DisplayPower.Watch();
         setUp = Admin.IsSetUp();
-        if (setUp && InRunKey()) SetStart(true);   // from a version without the sign-in task
+        if (setUp) ClearRunKey();
         SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
         exitWait = ThreadPool.RegisterWaitForSingleObject(exitEvent, (_, _) => ui.Post(_ => { if (!recovering && !busy) ExitThread(); }, null), null, Timeout.Infinite, false);
         timer.Tick += (_, _) => Poll();
@@ -200,7 +200,7 @@ sealed class TrayApp : ApplicationContext
         bool good = picture is Picture.Real or Picture.Overridden;
         turnOnItem.Visible = picture == Picture.Off && !recovering;
         setupItem.Visible = !setUp;
-        removeItem.Visible = setUp;
+        removeItem.Visible = startItem.Visible = setUp;
         setupItem.Enabled = removeItem.Enabled = !busy && !recovering;
         mapItem.Enabled = good && target == TouchTarget.OtherMonitor && !busy;
         recoverItem.Enabled = picture is Picture.Placeholder or Picture.Overridden or Picture.Unsure && !recovering;
@@ -244,7 +244,7 @@ sealed class TrayApp : ApplicationContext
     {
         if (!await Elevated(Admin.Setup, "Xeneon Touch is set up", "It now fixes the resolution and touch by itself.")) return;
         setUp = Admin.IsSetUp();
-        SetStart(true);
+        StartAtSignIn = true;
         if (Admin.RunningInstalled) { Poll(); return; }
         Program.RestartAs = Admin.InstalledExe;
         ExitThread();
@@ -255,7 +255,7 @@ sealed class TrayApp : ApplicationContext
         if (MessageBox.Show("Remove Xeneon Touch's changes from Windows? This deletes the scheduled tasks, the EDID override and the installed app.",
                 "Xeneon Touch", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
         if (!await Elevated(Admin.Remove, "Xeneon Touch is removed", "Its changes to Windows are undone.")) return;
-        SetStart(false);
+        ClearRunKey();
         Registry.CurrentUser.DeleteSubKeyTree(SettingsKey, throwOnMissingSubKey: false);
         ExitThread();
     }
@@ -282,31 +282,22 @@ sealed class TrayApp : ApplicationContext
     /// <summary>Turn the Xeneon Edge on whenever Windows leaves it out of the desktop, without asking.</summary>
     static bool AlwaysOn
     {
-        get { using var key = Registry.CurrentUser.OpenSubKey(SettingsKey); return key?.GetValue(AlwaysOnValue) is 1; }
+        get { using var key = Registry.CurrentUser.OpenSubKey(SettingsKey); return key?.GetValue(AlwaysOnValue) is not 0; }
         set { using var key = Registry.CurrentUser.CreateSubKey(SettingsKey); key.SetValue(AlwaysOnValue, value ? 1 : 0); }
     }
 
-    /// <summary>Read when the sign-in task starts the app (see Admin). Until setup there's no task, so the Run key does it.</summary>
+    /// <summary>Read when the sign-in task, which setup makes, starts the app (see Admin). On unless the user turns it off.</summary>
     public static bool StartAtSignIn
     {
-        get { using var key = Registry.CurrentUser.OpenSubKey(SettingsKey); return key?.GetValue(StartValue) is 1; }
+        get { using var key = Registry.CurrentUser.OpenSubKey(SettingsKey); return key?.GetValue(StartValue) is not 0; }
         private set { using var key = Registry.CurrentUser.CreateSubKey(SettingsKey); key.SetValue(StartValue, value ? 1 : 0); }
     }
 
-    static bool InRunKey()
+    /// <summary>Versions without the sign-in task started from here.</summary>
+    static void ClearRunKey()
     {
-        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-        return key?.GetValue(RunValue) != null;
-    }
-
-    bool StartsAtSignIn() => setUp ? StartAtSignIn : InRunKey();
-
-    void SetStart(bool on)
-    {
-        if (setUp) StartAtSignIn = on;
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (on && !setUp) key.SetValue(RunValue, $"\"{Environment.ProcessPath}\"");
-        else key.DeleteValue(RunValue, throwOnMissingValue: false);
+        key.DeleteValue(RunValue, throwOnMissingValue: false);
     }
 
     /// <summary>A wide screen with a touch point on it.</summary>
