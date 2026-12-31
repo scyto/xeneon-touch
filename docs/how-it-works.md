@@ -64,7 +64,8 @@ After the Xeneon Edge loses power, its HDMI input comes up with a placeholder ED
 Recovery without replugging, over DDC/CI: set input (VCP `0x60`) to DisplayPort (`0x0F`), wait 5 s, set it
 back to HDMI (`0x11`), then wait. The Xeneon Edge acts about 10 s later, re-initialises HDMI, and macOS reads the real
 EDID. Reconnecting the display in software during that window breaks it. Acting within ~10 s of power-up
-doesn't work either. The app waits 10 s, then tries up to three times.
+doesn't work either: the Xeneon Edge ignores the reset until it has finished starting, about 20 s after its picture
+first appears. The app waits 20 s, then tries up to three times.
 
 The Xeneon Edge ignores input changes while in standby (VCP `0xD6` = 2), and it goes into standby a few seconds after
 losing signal, for example on the USB-C input, which carries no video in the two-cable setup. So the app sets power
