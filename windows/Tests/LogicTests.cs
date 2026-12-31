@@ -28,6 +28,7 @@ public class LogicTests
         }
         Assert.Equal(Ids.BridgeUsb, Usb("BRIDGE"));
         Assert.Equal(Ids.ControllerUsb, Usb("CONTROLLER"));
+        Assert.Equal(Ids.CorsairUsb, Usb("CORSAIR"));
         Assert.Equal(Ids.Display, Pnp("DISPLAY"));
         Assert.Equal(Ids.Placeholder, Pnp("PLACEHOLDER"));
     }

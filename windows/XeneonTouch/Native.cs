@@ -123,7 +123,7 @@ static class Native
         return best;
     }
 
-    const uint DM_POSITION = 0x20, DM_BITSPERPEL = 0x40000, DM_PELSWIDTH = 0x80000, DM_PELSHEIGHT = 0x100000, DM_DISPLAYFREQUENCY = 0x400000;
+    const uint DM_POSITION = 0x20, DM_DISPLAYORIENTATION = 0x80, DM_BITSPERPEL = 0x40000, DM_PELSWIDTH = 0x80000, DM_PELSHEIGHT = 0x100000, DM_DISPLAYFREQUENCY = 0x400000;
     const uint CDS_UPDATEREGISTRY = 1, CDS_SET_PRIMARY = 0x10, CDS_NORESET = 0x10000000;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "ChangeDisplaySettingsExW")]
@@ -164,6 +164,17 @@ static class Native
         if (result == 0) result = ApplyDisplaySettings(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
         Log.Write($"set {mode.Width} x {mode.Height} at {mode.Frequency} Hz: result {result}");
         return result == 0;
+    }
+
+    /// <summary>Turns the picture to match how the Xeneon Edge stands (Windows' orientations have the same numbers as its positions).</summary>
+    public static void Rotate(MonitorInfo monitor, int position)
+    {
+        if (Mode(monitor.Device, ENUM_CURRENT_SETTINGS) is not { } mode || mode.Orientation == position) return;
+        if ((mode.Orientation + position) % 2 != 0) (mode.Width, mode.Height) = (mode.Height, mode.Width);
+        mode.Orientation = (uint)position;
+        mode.Fields = DM_DISPLAYORIENTATION | DM_PELSWIDTH | DM_PELSHEIGHT;
+        int result = ChangeDisplaySettingsExW(monitor.Device, ref mode, IntPtr.Zero, CDS_UPDATEREGISTRY, IntPtr.Zero);
+        Log.Write($"picture turned to {position * 90} degrees: result {result}");
     }
 
     public static Snapshot TakeSnapshot()

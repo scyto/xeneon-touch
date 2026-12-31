@@ -5,6 +5,7 @@ static class Ids
 {
     public const string BridgeUsb = "VID_1209&PID_5854";
     public const string ControllerUsb = "VID_27C0&PID_0859";
+    public const string CorsairUsb = "VID_1B1C&PID_1D0D";   // the Xeneon Edge's control device
     public const string Display = "CRXED00";       // Xeneon Edge
     public const string Placeholder = "SYN3000";   // "Non-PnP" placeholder EDID after a power cycle
 }
