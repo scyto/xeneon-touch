@@ -46,6 +46,17 @@ you can click instead.
 
 The app saves the layout about 10 seconds after you change it, separately for each set of displays.
 
+## Picture settings
+
+Choose **Picture…** in the tray menu for brightness, backlight, contrast and colour. **Restore defaults** sets iCUE's default
+values.
+
+Tick **Auto rotation** (off by default) to turn the picture when you turn the Xeneon Edge. While iCUE is running and the Xeneon
+Edge is on its own USB cable, the app leaves that to iCUE.
+
+Both work over the Xeneon Edge's USB cable or through the bridge. iCUE's own settings don't work through the bridge. A bridge
+with older firmware needs an [update](../bridge/README.md#flash) first.
+
 ## Tray icon
 
 | Colour | Meaning |

@@ -55,7 +55,9 @@ Send `MODE` (a line, like `BOOT`) to resend the multi-touch switch by hand.
 ## Behaviour
 
 - Supports the Xeneon Edge's internal USB hub. Plugging the Xeneon Edge into a running board works.
-- Polls only the touch controller's digitizer and mouse interfaces.
+- Polls the touch controller's digitizer and mouse interfaces, and the Xeneon Edge's control device.
+- Passes picture settings and position between the computer and the control device
+  ([requests](../docs/how-it-works.md#picture-settings-and-position)). It refuses all other requests.
 - Retries after a failed USB transfer instead of stopping.
 - If reports stop for 150 ms with fingers down, sends a lift so macOS keeps no stuck touches.
 - If the controller falls back to mouse mode, sends the multi-touch switch again.

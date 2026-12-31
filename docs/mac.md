@@ -45,6 +45,15 @@ coloured rings show each finger the touch controller reports, a white crosshair 
 the top line counts fingers and names the gesture macOS recognises (pinch, rotate, scroll, long press). Press
 Esc or Close to exit.
 
+### Picture settings
+
+Click the hand icon › **Picture…** for brightness, backlight, contrast and colour. They're saved in the Xeneon Edge, like in
+iCUE. **Restore Defaults** sets iCUE's default values.
+
+**Auto rotation** (off by default) turns the picture when you turn the Xeneon Edge.
+
+Both work over the Xeneon Edge's USB cable or through the bridge. The bridge may need a firmware update first.
+
 ### Keeping the Dock on the main display
 
 With "Displays have separate Spaces" on, macOS moves a bottom Dock to any display whose bottom edge the pointer
