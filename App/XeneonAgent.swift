@@ -270,9 +270,10 @@ final class XeneonAgent: ObservableObject {
         set(\.recovery, .recovering(attempt: 0))
         let knownPath = xeneonAVPath
         recoveryQueue.async {
-            // Give the Xeneon Edge time to finish booting after a power cycle before poking it; an attempt made
-            // while it is still starting up doesn't take. Retry a few times.
-            Thread.sleep(forTimeInterval: 10)
+            // Give the Xeneon Edge time to finish starting after a power cycle before poking it: it ignores the input
+            // reset until then. Measured on Windows: tries 7-15 s after the screen appeared failed, from about 20 s on
+            // they worked. Retry a few times.
+            Thread.sleep(forTimeInterval: 20)
             var attempts = 0
             let vendor = UInt32(XT_PLACEHOLDER_VENDOR), product = UInt32(XT_PLACEHOLDER_PRODUCT)
             while attempts < 3 && Self.placeholderPresent() {
