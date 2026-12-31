@@ -5,7 +5,7 @@ The app fixes what doesn't:
 
 | Problem | What the app does |
 | --- | --- |
-| The Xeneon Edge starts as "Non-PnP" with the wrong resolution | Resets its HDMI input. The screen goes black for a moment; it takes about a minute. |
+| The Xeneon Edge starts as "Non-PnP" with the wrong resolution | Resets its HDMI input. It takes about 35 seconds, and the screen goes black once. |
 | Touch goes to another monitor | Tells you, and maps touch to the Xeneon Edge when you click. |
 
 ## Install

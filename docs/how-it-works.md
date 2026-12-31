@@ -70,8 +70,14 @@ The Xeneon Edge ignores input changes while in standby (VCP `0xD6` = 2), and it 
 losing signal, for example on the USB-C input, which carries no video in the two-cable setup. So the app sets power
 on (`0xD6` = 1) just before each input change. Without that, an attempt can leave the Xeneon Edge stuck on USB-C.
 
-On Windows the same DDC/CI sequence works (`SetVCPFeature`, no administrator needed). One attempt 10 s after the
-placeholder appeared didn't take; the next, about 50 s after, did.
+On Windows the same DDC/CI sequence works (`SetVCPFeature`, no administrator needed). Measured there, in seconds after
+the placeholder appeared:
+
+- Attempts at 7, 11 and 15 s didn't take: the Xeneon Edge went to USB-C and back but kept the placeholder. Attempts from
+  22 s on worked. The app starts at 20 s.
+- Nothing found over DDC/CI says when it's ready. Of 14 VCP values, the last change was at 9 s.
+- It reports USB-C (VCP `0x60`) about 1 s after the switch. It can go back to HDMI then; the 5 s stay isn't needed.
+- The placeholder goes 10 s after the switch back to HDMI, and the real EDID comes 2 s later.
 
 ## Touch mapping on Windows
 
