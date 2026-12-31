@@ -9,6 +9,7 @@ sealed class TrayApp : ApplicationContext
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunValue = "XeneonTouch";
     const string SettingsKey = @"Software\XeneonTouch", AlwaysOnValue = "AlwaysOn";
+    public const string ExitEvent = @"Local\XeneonTouch.Exit";          // set by a newer copy that wants to replace this one
     const int PollMs = 1000;
     const int OffPolls = 5;                                             // it's out of the desktop for a moment while displays reconnect
     const int LayoutPolls = 10;                                         // a layout that stays this long is the user's, so save it
@@ -21,6 +22,8 @@ sealed class TrayApp : ApplicationContext
     readonly ToolStripMenuItem turnOnItem, setupItem, removeItem, mapItem, recoverItem, alwaysOnItem, startItem, exitItem;
     readonly Icon ok = DrawIcon(Color.FromArgb(0x3D, 0xB8, 0x6A)), attention = DrawIcon(Color.Orange), off = DrawIcon(Color.Gray);
     readonly SynchronizationContext ui;
+    readonly EventWaitHandle exitEvent = new(false, EventResetMode.AutoReset, ExitEvent);
+    readonly RegisteredWaitHandle exitWait;
 
     Picture picture;
     TouchTarget target;
@@ -59,6 +62,7 @@ sealed class TrayApp : ApplicationContext
 
         setUp = Admin.IsSetUp();
         SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
+        exitWait = ThreadPool.RegisterWaitForSingleObject(exitEvent, (_, _) => ui.Post(_ => { if (!recovering && !busy) ExitThread(); }, null), null, Timeout.Infinite, false);
         timer.Tick += (_, _) => Poll();
         timer.Start();
         Poll();
@@ -180,8 +184,7 @@ sealed class TrayApp : ApplicationContext
         };
         bool good = picture is Picture.Real or Picture.Overridden;
         turnOnItem.Visible = picture == Picture.Off && !recovering;
-        setupItem.Visible = !setUp || !Admin.RunningInstalled;
-        setupItem.Text = setUp ? $"Install {Log.Version} (asks for an administrator)" : "Set up (asks for an administrator)";
+        setupItem.Visible = !setUp;
         removeItem.Visible = setUp;
         setupItem.Enabled = removeItem.Enabled = !busy && !recovering;
         mapItem.Enabled = good && target == TouchTarget.OtherMonitor && !busy;
@@ -300,6 +303,8 @@ sealed class TrayApp : ApplicationContext
         if (disposing)
         {
             SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
+            exitWait.Unregister(null);
+            exitEvent.Dispose();
             timer.Dispose();
             tray.Visible = false;
             tray.Dispose();

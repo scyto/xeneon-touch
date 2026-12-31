@@ -23,7 +23,7 @@ Setup copies the app to Program Files, starts it at sign-in, and lets it make bo
 The first time the wrong resolution appears on a video output, the app resets the Xeneon Edge's HDMI input instead. That
 takes about 35 seconds and the screen goes black once. After that the fix is quick.
 
-**Update:** choose **Exit** in the tray menu, run the new version, and choose **Install**.
+**Update:** run the new version and click **OK**. The tray icon keeps its place.
 **Remove:** choose **Remove** in the tray menu.
 
 ## Turning the display on
