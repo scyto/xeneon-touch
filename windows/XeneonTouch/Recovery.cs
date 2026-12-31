@@ -12,12 +12,14 @@ sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<
     const byte VcpInput = 0x60, VcpPower = 0xD6;
     const byte InputUsbC = 0x0F, InputHdmi = 0x11;
     const uint PowerOn = 1;
-    const int MaxAttempts = 6;
+    const int MaxAttempts = 4;
 
-    static readonly TimeSpan BootWait = TimeSpan.FromSeconds(5);        // from when Windows saw the display
+    // From when Windows saw the display. It accepts a switch sooner but keeps the placeholder: tries at 7, 11 and 15 s
+    // failed, tries from 22 s on worked.
+    static readonly TimeSpan BootWait = TimeSpan.FromSeconds(20);
     static readonly TimeSpan ConfirmLimit = TimeSpan.FromSeconds(3);    // it reports USB-C within about 1 s
     static readonly TimeSpan ReinitLimit = TimeSpan.FromSeconds(13);    // the placeholder goes 10 s after the switch to HDMI
-    static readonly TimeSpan BackOnHdmiLimit = TimeSpan.FromSeconds(3); // reports HDMI but the placeholder stays: no re-init
+    static readonly TimeSpan BackOnHdmiLimit = TimeSpan.FromSeconds(1.5); // reports HDMI but the placeholder stays: no re-init
     static readonly TimeSpan ReturnLimit = TimeSpan.FromSeconds(15);    // the real EDID follows about 2 s after that
 
     DateTime seen;
