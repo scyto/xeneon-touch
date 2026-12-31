@@ -70,6 +70,21 @@ The Xeneon Edge ignores input changes while in standby (VCP `0xD6` = 2), and it 
 losing signal, for example on the USB-C input, which carries no video in the two-cable setup. So the app sets power
 on (`0xD6` = 1) just before each input change. Without that, an attempt can leave the Xeneon Edge stuck on USB-C.
 
+On Windows the same DDC/CI sequence works (`SetVCPFeature`, no administrator needed). One attempt 10 s after the
+placeholder appeared didn't take; the next, about 50 s after, did.
+
+## Touch mapping on Windows
+
+Windows turns on multi-touch by itself, but it can send touch to the wrong monitor. The choice is stored in
+`HKLM\SOFTWARE\Microsoft\Wisp\Pen\Digimon`: value name `20-<touch device interface path>`, data
+`<monitor interface path>`. Without a value for the touch device, the Xeneon Edge's touch went to the main display.
+
+- The bridge and the direct cable are different touch devices, so each needs its own value.
+- A new value takes effect when the touch device restarts (`pnputil /restart-device`). The setting-change message
+  Windows' own tool broadcasts (`TabletPCDigitizerMappingChanged`) didn't apply it.
+- With the placeholder EDID the monitor path is different, so touch goes elsewhere. It returns to the Xeneon Edge when
+  the real EDID does.
+
 ## The multi-touch lock
 
 The touch controller boots in mouse mode (report `0x07`, one finger). Windows switches it to multi-touch by

@@ -2,7 +2,8 @@ name: Release
 
 # Push a tag like v0.2.0 to build and publish a release.
 # The app and driver are built and signed on the self-hosted runner (the maintainer's Mac, which holds the
-# signing identity and provisioning profiles). The firmware is built on a GitHub Linux runner.
+# signing identity and provisioning profiles). The firmware is built on a GitHub Linux runner, the Windows
+# app on a GitHub Windows runner.
 #
 # Until Apple grants the DriverKit entitlements for Developer ID distribution, the app is development-signed:
 # it installs only on Macs registered to the team (or with `systemextensionsctl developer on`), and the release
@@ -32,6 +33,10 @@ jobs:
   firmware:
     needs: on-main
     uses: ./.github/workflows/firmware.yml
+
+  windows:
+    needs: on-main
+    uses: ./.github/workflows/windows.yml
 
   app:
     needs: [on-main, firmware]
@@ -73,7 +78,7 @@ jobs:
         with: { name: app, path: "build/XeneonTouch-*.zip" }
 
   publish:
-    needs: [firmware, app]
+    needs: [firmware, app, windows]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:

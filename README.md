@@ -1,6 +1,7 @@
 # Xeneon Touch
 
-Native touch for the Corsair Xeneon Edge on macOS 27, including 10-finger multi-touch.
+Native touch for the Corsair Xeneon Edge on macOS 27, including 10-finger multi-touch. On Windows, a small tray app fixes
+the display and touch mapping: see [windows/README.md](windows/README.md). The rest of this page is about the Mac.
 
 macOS treats the Xeneon Edge's touchscreen as a mouse on your main display. Xeneon Touch makes it a direct-touch
 display: touches land on the Xeneon Edge, and macOS gestures (pinch, Mission Control swipes, Show Desktop) work.
@@ -14,6 +15,7 @@ Not affiliated with Corsair.
 | Driver | `Driver/` | DriverKit driver. Presents the Xeneon Edge's touch controller to macOS as a touchscreen. |
 | App | `App/` | Menu bar app. Installs the driver, keeps it configured, fixes the USB-C resolution, recovers the HDMI input, keeps the Dock on the main display. |
 | Bridge | `bridge/` | Firmware for a $10 RP2350 board that sits between the Xeneon Edge's USB-C cable and the Mac. Unlocks multi-touch. |
+| Windows app | `windows/` | Tray app. Recovers the HDMI input and maps touch to the Xeneon Edge. |
 | Tools | `tools/` | Diagnostics and a multi-touch demo. |
 
 ## Setups

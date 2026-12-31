@@ -1,0 +1,29 @@
+name: Windows app
+
+# Builds and tests the Windows tray app. Called by CI, Dev build and Release.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows app
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with: { dotnet-version: 10.0.x }
+      - name: Tests
+        run: dotnet test windows/Tests
+      - name: Build
+        run: dotnet publish windows/XeneonTouch -c Release -o windows/out
+      - name: Package
+        shell: pwsh
+        run: |
+          $label = (Get-Item windows/out/XeneonTouch.exe).VersionInfo.ProductVersion -replace '^v', ''
+          Compress-Archive windows/out/XeneonTouch.exe, LICENSE "windows/out/XeneonTouch-Windows-$label.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: windows, path: "windows/out/XeneonTouch-Windows-*.zip" }
