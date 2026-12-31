@@ -13,6 +13,7 @@ Makes the touchscreen and display of the Corsair Xeneon Edge work properly on Ma
 | **Wrong resolution after losing power (HDMI)** | Resets the HDMI input, usually within a minute | Corrects it in Windows, a few seconds after the first time |
 | **Wrong resolution over USB-C** | Display fix in the app | Not tested yet |
 | **Keeps the Dock on the main display** | Yes | Not needed |
+| **Turns the display on when the system leaves it off** | No | Yes |
 | **Download** | `XeneonTouch-<version>.zip` | `XeneonTouch-Windows-<version>.zip` |
 
 Not affiliated with Corsair.

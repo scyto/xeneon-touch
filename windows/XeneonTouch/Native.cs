@@ -51,7 +51,7 @@ static class Native
     [DllImport("user32.dll", SetLastError = true)] static extern bool GetPointerDevices(ref uint count, [In, Out] POINTER_DEVICE_INFO[]? devices);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint GetRawInputDeviceInfoW(IntPtr device, uint command, StringBuilder data, ref uint size);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfoW(IntPtr monitor, ref MONITORINFOEX info);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevicesW(string device, uint index, ref DISPLAY_DEVICE info, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevicesW(string? device, uint index, ref DISPLAY_DEVICE info, uint flags);
     [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorEnumProc proc, IntPtr data);
     [DllImport("dxva2.dll", SetLastError = true)] static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr monitor, out uint count);
     [DllImport("dxva2.dll", SetLastError = true)] static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr monitor, uint count, [Out] PHYSICAL_MONITOR[] monitors);
@@ -123,21 +123,45 @@ static class Native
         return best;
     }
 
+    const uint DM_POSITION = 0x20, DM_BITSPERPEL = 0x40000, DM_PELSWIDTH = 0x80000, DM_PELSHEIGHT = 0x100000, DM_DISPLAYFREQUENCY = 0x400000;
+    const uint CDS_UPDATEREGISTRY = 1, CDS_SET_PRIMARY = 0x10, CDS_NORESET = 0x10000000;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "ChangeDisplaySettingsExW")]
+    static extern int ApplyDisplaySettings(string? device, IntPtr mode, IntPtr window, uint flags, IntPtr param);
+
+    /// <summary>Moves displays to these places in one go. The one at 0,0 becomes the main display.</summary>
+    public static void Place(IEnumerable<(MonitorInfo Monitor, Point Position)> places)
+    {
+        var results = new List<int>();
+        foreach (var (monitor, p) in places.OrderBy(x => x.Position != Point.Empty))
+        {
+            if (Mode(monitor.Device, ENUM_CURRENT_SETTINGS) is not { } mode) continue;
+            mode.Fields = DM_POSITION;
+            (mode.X, mode.Y) = (p.X, p.Y);
+            results.Add(ChangeDisplaySettingsExW(monitor.Device, ref mode, IntPtr.Zero, CDS_UPDATEREGISTRY | CDS_NORESET | (p == Point.Empty ? CDS_SET_PRIMARY : 0), IntPtr.Zero));
+        }
+        results.Add(ApplyDisplaySettings(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero));
+        Log.Write($"displays put back in place: results {string.Join(", ", results)}");
+    }
+
     public static Point? Position(MonitorInfo monitor) => Mode(monitor.Device, ENUM_CURRENT_SETTINGS) is { } m ? new(m.X, m.Y) : null;
 
     public static bool IsNative(MonitorInfo monitor) =>
         Mode(monitor.Device, ENUM_CURRENT_SETTINGS) is { Orientation: 0 or 2, Width: NativeWidth, Height: NativeHeight }
         or { Orientation: 1 or 3, Width: NativeHeight, Height: NativeWidth };
 
-    /// <summary>Sets 2560 x 720, at the given place in the desktop if there is one. Windows remembers it for next time.</summary>
+    /// <summary>
+    /// Sets 2560 x 720, at the given place in the desktop if there is one. Windows remembers it for next time. A display
+    /// that isn't in the desktop joins it, without changing the others.
+    /// </summary>
     public static bool SetNative(MonitorInfo monitor, Point? position)
     {
-        const uint DM_POSITION = 0x20, DM_BITSPERPEL = 0x40000, DM_PELSWIDTH = 0x80000, DM_PELSHEIGHT = 0x100000, DM_DISPLAYFREQUENCY = 0x400000;
-        const uint CDS_UPDATEREGISTRY = 1;
         if (FindNative(monitor.Device) is not { } mode) return false;
         mode.Fields = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
         if (position is { } p) { mode.Fields |= DM_POSITION; mode.X = p.X; mode.Y = p.Y; }
-        int result = ChangeDisplaySettingsExW(monitor.Device, ref mode, IntPtr.Zero, CDS_UPDATEREGISTRY, IntPtr.Zero);
+        // In two steps: in one, turning a display on fails (-1).
+        int result = ChangeDisplaySettingsExW(monitor.Device, ref mode, IntPtr.Zero, CDS_UPDATEREGISTRY | CDS_NORESET, IntPtr.Zero);
+        if (result == 0) result = ApplyDisplaySettings(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
         Log.Write($"set {mode.Width} x {mode.Height} at {mode.Frequency} Hz: result {result}");
         return result == 0;
     }
@@ -167,7 +191,28 @@ static class Native
                     if (Logic.IsXeneonTouch(name.ToString())) touch.Add(new(name.ToString(), MonitorPath(d.Monitor).Path));
                 }
         }
-        return new(monitors, touch);
+        return new(monitors, touch) { Unused = UnusedMonitors() };
+    }
+
+    /// <summary>An output has several names (one for each display its GPU can drive); any of them can turn the display on.</summary>
+    static List<MonitorInfo> UnusedMonitors()
+    {
+        const uint ACTIVE = 1;
+        var active = new HashSet<string>();
+        var unused = new Dictionary<string, MonitorInfo>();
+        var adapter = new DISPLAY_DEVICE { Size = Marshal.SizeOf<DISPLAY_DEVICE>() };
+        for (uint i = 0; EnumDisplayDevicesW(null, i, ref adapter, 0); i++)
+        {
+            var monitor = new DISPLAY_DEVICE { Size = adapter.Size };
+            for (uint j = 0; EnumDisplayDevicesW(adapter.DeviceName, j, ref monitor, EDD_GET_DEVICE_INTERFACE_NAME); j++)
+            {
+                var path = monitor.DeviceID;
+                if (Logic.PnpId(path) is not (Ids.Display or Ids.Placeholder)) continue;
+                if ((monitor.StateFlags & ACTIVE) != 0) active.Add(path);
+                else if ((adapter.StateFlags & ACTIVE) == 0 && ArrivalTime(Logic.InstanceId(path)) != null) unused.TryAdd(path, new(IntPtr.Zero, path, adapter.DeviceName));
+            }
+        }
+        return [.. unused.Values.Where(m => !active.Contains(m.Path))];
     }
 
     /// <summary>DDC/CI to one monitor. Null when the monitor has gone, or several physical monitors share the handle.</summary>

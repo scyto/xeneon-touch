@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../XeneonTouch/Logic.cs" />
+    <Compile Include="../XeneonTouch/Layout.cs" />
     <None Include="../../Shared/XeneonProtocol.h" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/edid/xeneon-edge-hdmi.hex" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />

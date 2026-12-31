@@ -163,3 +163,14 @@ Windows turns on multi-touch by itself, but it can send touch to the wrong monit
 - A new value takes effect when the touch device restarts (`pnputil /restart-device`). The setting-change message
   Windows' own tool broadcasts (`TabletPCDigitizerMappingChanged`) didn't apply it.
 - With the placeholder EDID the monitor path is different, so touch goes elsewhere until the value names that path.
+
+### Display left off, and the layout
+
+On one cold start, the placeholder was there for 2 s before the real EDID replaced it. Windows then listed the Xeneon Edge as
+connected but left it out of the desktop, and Win+P > Extend made it the main display. Whether the EDID change causes this
+isn't known.
+
+- The app finds a display that's connected but unused with `EnumDisplayDevices`, and turns it on with
+  `ChangeDisplaySettingsEx`: first with `CDS_NORESET`, then a second call to apply it. In a single call it fails (-1).
+- That leaves the other displays alone. Layouts are saved in `HKCU\Software\XeneonTouch\Layouts`, one for each set of
+  displays, with the Xeneon Edge under the same name whichever EDID it shows.

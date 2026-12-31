@@ -92,4 +92,32 @@ public class LogicTests
         Assert.Null(Logic.FindPlaceholder(Snap(null, Lg, Placeholder), Known));       // no Xeneon Edge touch: not connected here
         Assert.Null(Logic.FindPlaceholder(Snap(Real, Real, OtherPlaceholder), Known)); // the Xeneon Edge is already fine
     }
+
+    [Fact]
+    public void A_xeneon_edge_outside_the_desktop_is_off()
+    {
+        static Snapshot With(Snapshot s, string unused) => s with { Unused = [new(0, unused)] };
+        Assert.Equal(Picture.Off, Logic.PictureOf(With(Snap(Lg, Lg), Real), Known));
+        Assert.Equal(Picture.Off, Logic.PictureOf(With(Snap(Lg, Lg), Placeholder), Known));
+        Assert.Equal(Picture.Absent, Logic.PictureOf(With(Snap(Lg, Lg), OtherPlaceholder), Known));
+        Assert.Equal(Picture.Real, Logic.PictureOf(With(Snap(Real, Lg, Real), Placeholder), Known));
+    }
+
+    [Fact]
+    public void A_layout_is_the_same_under_either_edid_and_survives_saving()
+    {
+        static SortedDictionary<string, System.Drawing.Point>? Of(string xeneon, int x, int y)
+        {
+            var edge = new MonitorInfo(2, xeneon);
+            return Layout.Of([(new(1, Lg), new(0, 0)), (edge, new(x, y))], edge);
+        }
+        var layout = Of(Real, 1276, -720)!;
+        var set = Layout.SetName(layout.Keys);
+        Assert.Equal(set, Layout.SetName(Of(Placeholder, 5, 5)!.Keys));
+        Assert.Equal(layout, Layout.Read(set, Layout.Write(layout)));
+        Assert.Null(Of(Real, 0, 0));             // duplicated displays
+        Assert.Null(Layout.Read(set, "0,0"));
+        Assert.Null(Layout.Read(set, "1,1|2,2"));   // no main display
+        Assert.Null(Layout.Read(set, null));
+    }
 }

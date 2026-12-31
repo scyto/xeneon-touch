@@ -9,8 +9,11 @@ static class Ids
     public const string Placeholder = "SYN3000";   // "Non-PnP" placeholder EDID after a power cycle
 }
 
-/// <summary>Overridden: the placeholder, but Windows uses the real EDID in its place (see Admin), so the picture is right.</summary>
-enum Picture { Absent, Placeholder, Overridden, Real }
+/// <summary>
+/// Off: Windows sees the Xeneon Edge, but leaves it out of the desktop. Overridden: the placeholder, but Windows uses the
+/// real EDID in its place (see Admin), so the picture is right.
+/// </summary>
+enum Picture { Absent, Off, Placeholder, Overridden, Real }
 
 enum TouchTarget { NoTouch, XeneonEdge, OtherMonitor }
 
@@ -25,6 +28,9 @@ record TouchDevice(string Path, string MonitorPath);
 
 record Snapshot(IReadOnlyList<MonitorInfo> Monitors, IReadOnlyList<TouchDevice> Touch)
 {
+    /// <summary>Connected Xeneon Edges and placeholders that aren't in the desktop.</summary>
+    public IReadOnlyList<MonitorInfo> Unused { get; init; } = [];
+
     public MonitorInfo? Real => Monitors.FirstOrDefault(m => Logic.PnpId(m.Path) == Ids.Display);
 
     /// <summary>Where touch goes, given the monitor that is the Xeneon Edge.</summary>
@@ -77,9 +83,14 @@ static class Logic
     /// <summary>The monitor that is the Xeneon Edge, under its own EDID or the placeholder.</summary>
     public static MonitorInfo? Xeneon(Snapshot s, IReadOnlyCollection<string> knownConnectors) => s.Real ?? FindPlaceholder(s, knownConnectors);
 
+    /// <summary>The Xeneon Edge when Windows leaves it out of the desktop. A placeholder counts only on an output it has used.</summary>
+    public static MonitorInfo? FindOff(Snapshot s, IReadOnlyCollection<string> knownConnectors) =>
+        Xeneon(s, knownConnectors) != null ? null : s.Unused.FirstOrDefault(m =>
+            PnpId(m.Path) == Ids.Display || knownConnectors.Contains(Connector(m.Path), StringComparer.OrdinalIgnoreCase));
+
     public static Picture PictureOf(Snapshot s, IReadOnlyCollection<string> knownConnectors) =>
         s.Real != null ? Picture.Real
-        : FindPlaceholder(s, knownConnectors) is not { } p ? Picture.Absent
+        : FindPlaceholder(s, knownConnectors) is not { } p ? FindOff(s, knownConnectors) != null ? Picture.Off : Picture.Absent
         : p.OffersNative ? Picture.Overridden : Picture.Placeholder;
 
     /// <summary>The EDID's 128-byte blocks from a hex dump. Throws if it isn't a whole, valid EDID.</summary>

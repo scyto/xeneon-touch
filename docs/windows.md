@@ -10,6 +10,8 @@ The app fixes what doesn't. On a Mac? See [Xeneon Touch for Mac](mac.md).
 | --- | --- |
 | After losing power, the Xeneon Edge shows up as "Non-PnP" with the wrong resolution | Tells Windows to use the right screen details, so the picture is right within seconds |
 | Touch goes to another monitor | Points touch at the Xeneon Edge |
+| After starting the PC, Windows sees the Xeneon Edge but leaves it off | Offers to turn it on, or does it by itself |
+| The Xeneon Edge comes back in the wrong place on the desktop | Puts all the displays back where they were |
 
 ## Install
 
@@ -24,12 +26,19 @@ takes about 35 seconds and the screen goes black once. After that the fix is qui
 **Update:** choose **Exit** in the tray menu, run the new version, and choose **Install**.
 **Remove:** choose **Remove** in the tray menu.
 
+## Turning the display on
+
+If Windows leaves the Xeneon Edge off, click the notification, or **Turn on the Xeneon Edge** in the tray menu. To have
+the app do it by itself, tick **Always turn on the Xeneon Edge**. Leave that off if you sometimes turn it off with Win+P.
+
+The app saves the layout about 10 seconds after you change it, separately for each set of displays.
+
 ## Tray icon
 
 | Colour | Meaning |
 | --- | --- |
 | Green | The display and touch are fine |
-| Orange | Wrong resolution, or touch is on another monitor |
+| Orange | Wrong resolution, Windows has left the display off, or touch is on another monitor |
 | Grey | The Xeneon Edge isn't connected |
 
 The menu shows the version and what the app sees. **Open log** opens `%LOCALAPPDATA%\XeneonTouch\log.txt`.
