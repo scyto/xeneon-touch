@@ -1,7 +1,10 @@
 # Xeneon Touch for Windows
 
 A tray app for the Corsair Xeneon Edge on Windows 11. Multi-touch works on Windows without a driver or the Pico bridge.
-The app fixes what doesn't:
+The app fixes what doesn't. On a Mac? See [Xeneon Touch for Mac](mac.md).
+
+> **In testing.** There is no public release yet, and builds aren't signed. Tested with HDMI and the Pico bridge. Not tested
+> yet: starting or restarting the PC, waking from sleep, the Xeneon Edge's own USB cable without the bridge, and USB-C for video.
 
 | Problem | What the app does |
 | --- | --- |
@@ -49,4 +52,4 @@ windows\build.cmd
 dotnet test windows\Tests
 ```
 
-How the fixes work: [docs/how-it-works.md](../docs/how-it-works.md).
+How the fixes work: [how-it-works.md](how-it-works.md#windows).

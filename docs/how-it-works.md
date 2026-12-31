@@ -1,8 +1,11 @@
 # How it works
 
-Findings behind the design, for anyone extending this or porting it.
+Findings behind the design, for anyone extending this or porting it: [both systems](#both-systems), [Mac](#mac),
+[Windows](#windows).
 
-## The hardware
+## Both systems
+
+### The hardware
 
 The Xeneon Edge is two devices on one USB-C port, behind an internal USB hub (`1a40:0801`):
 
@@ -13,7 +16,53 @@ The Xeneon Edge is two devices on one USB-C port, behind an internal USB hub (`1
 
 The scaler (picture) is separate. Video arrives over USB-C (DisplayPort alt mode) or HDMI.
 
-## Direct touch on macOS 27
+### HDMI placeholder EDID
+
+After the Xeneon Edge loses power, its HDMI input comes up with a placeholder EDID (vendor `4F2E` "SYN", product
+`3000`, shown as "Non-PnP", max 1024 × 768) until HDMI is replugged.
+
+The input can be reset without replugging, over DDC/CI. How each app does it is under [Mac](#hdmi-recovery-on-the-mac) and
+[Windows](#hdmi-recovery-on-windows).
+
+The Xeneon Edge ignores input changes while in standby (VCP `0xD6` = 2), and it goes into standby a few seconds after
+losing signal, for example on the USB-C input, which carries no video in the two-cable setup. So the app sets power
+on (`0xD6` = 1) just before each input change. Without that, an attempt can leave the Xeneon Edge stuck on USB-C.
+
+### The multi-touch lock
+
+The touch controller boots in mouse mode (report `0x07`, one finger). Windows switches it to multi-touch by
+setting feature report `0x21` (Input Mode) to `21 02 00`. Sending exactly that from macOS, at any time, any
+number of times, does nothing.
+
+The controller decides during enumeration: if the host reads the string descriptors length-first (2 bytes, then
+the full length) before `SET_CONFIGURATION`, it withholds multi-touch reports. macOS reads them that way, in
+the kernel, before any driver runs. Linux reads each string once with a 255-byte buffer and gets multi-touch.
+Reference: [TinyUSB issue 4346](https://github.com/hathach/tinyusb/issues/4346).
+
+Ruled out on macOS: replaying Windows' requests byte for byte, matching its timing (40 ms after configuration),
+re-reading strings at 255 bytes afterwards, a bus reset without re-enumeration, and a 28 s burst of mode
+switches.
+
+The bridge enumerates the controller without reading strings, sends the mode switch, and presents the same
+digitizer descriptor to the computer.
+
+### Multi-touch report
+
+Report `0x0D`, 54 bytes:
+
+| Bytes | Field |
+| --- | --- |
+| 0 | Report ID `0x0D` |
+| 1–50 | 10 contacts × 5 bytes: tip (bit 0), contact ID (bits 4–7), X (16 bit, 0–16383), Y (16 bit, 0–9599) |
+| 51–52 | Scan time (constant on this firmware) |
+| 53 | Contact count |
+
+Reports arrive every 8 ms while touched, including when fingers are still. A new finger takes the first slot
+and shifts the others, so track contacts by ID, not slot.
+
+## Mac
+
+### Direct touch on macOS 27
 
 macOS 27 supports external touchscreens behind a feature flag (`SupportExternalTouchscreen` in the
 `backboardd` feature-flag domain). With it on, WindowServer accepts a HID digitizer as a direct-touch display
@@ -30,7 +79,7 @@ Other rules found the hard way:
 - WindowServer maps the touch range 0–1 onto the display's **native** mode, not the mode in use.
 - Display rotation is handled by macOS.
 
-### Turning on touchscreen support by hand
+#### Turning on touchscreen support by hand
 
 The app's **Turn On** button does this:
 
@@ -41,7 +90,7 @@ sudo /usr/libexec/PlistBuddy -c 'Add :SupportExternalTouchscreen dict' -c 'Add :
 
 **Turn Off** deletes the `SupportExternalTouchscreen` key. Both need a restart.
 
-## The resolution problem
+### The resolution problem
 
 Over USB-C the Xeneon Edge's EDID describes a 16:9 TV: 34 × 20 cm, CTA TV modes (480p to 1080p), underscan. macOS
 picks 1920 × 1080 as native. Touch then maps to a 1920 × 1080 area and the right quarter of the screen loses
@@ -56,80 +105,15 @@ Fixes:
 
 Both EDIDs are in [edid/](edid/).
 
-## HDMI placeholder EDID
+### HDMI recovery on the Mac
 
-After the Xeneon Edge loses power, its HDMI input comes up with a placeholder EDID (vendor `4F2E` "SYN", product
-`3000`, shown as "Non-PnP", max 1024 × 768) until HDMI is replugged.
-
-Recovery without replugging, over DDC/CI: set input (VCP `0x60`) to DisplayPort (`0x0F`), wait 5 s, set it
+The app recovers it over DDC/CI: set input (VCP `0x60`) to DisplayPort (`0x0F`), wait 5 s, set it
 back to HDMI (`0x11`), then wait. The Xeneon Edge acts about 10 s later, re-initialises HDMI, and macOS reads the real
 EDID. Reconnecting the display in software during that window breaks it. Acting within ~10 s of power-up
 doesn't work either: the Xeneon Edge ignores the reset until it has finished starting, about 20 s after its picture
 first appears. The app waits 20 s, then tries up to three times.
 
-The Xeneon Edge ignores input changes while in standby (VCP `0xD6` = 2), and it goes into standby a few seconds after
-losing signal, for example on the USB-C input, which carries no video in the two-cable setup. So the app sets power
-on (`0xD6` = 1) just before each input change. Without that, an attempt can leave the Xeneon Edge stuck on USB-C.
-
-On Windows the same DDC/CI sequence works (`SetVCPFeature`, no administrator needed). Measured there, in seconds after
-the placeholder appeared:
-
-- Attempts at 7, 11 and 15 s didn't take: the Xeneon Edge went to USB-C and back but kept the placeholder. Attempts from
-  22 s on worked. The app starts at 20 s.
-- Nothing found over DDC/CI says when it's ready. Of 14 VCP values, the last change was at 9 s.
-- It reports USB-C (VCP `0x60`) about 1 s after the switch. It can go back to HDMI then; the 5 s stay isn't needed.
-- The placeholder goes 10 s after the switch back to HDMI, and the real EDID comes 2 s later.
-
-Windows can also skip the wait. An EDID override (`EDID_OVERRIDE` under the placeholder's `Device Parameters`, values `0`
-and `1` holding the real EDID's two blocks) makes it offer 2560 × 720 as soon as the display connects, and the Xeneon Edge
-shows it. No reset, no blackout. Windows still treats the placeholder as another monitor (`SYN3000`), with its own
-resolution, position and touch mapping, so the app sets those. The key can only be added once Windows has seen the
-placeholder on that output.
-
-## Touch mapping on Windows
-
-Windows turns on multi-touch by itself, but it can send touch to the wrong monitor. The choice is stored in
-`HKLM\SOFTWARE\Microsoft\Wisp\Pen\Digimon`: value name `20-<touch device interface path>`, data
-`<monitor interface path>`. Without a value for the touch device, the Xeneon Edge's touch went to the main display.
-
-- The bridge and the direct cable are different touch devices, so each needs its own value.
-- A new value takes effect when the touch device restarts (`pnputil /restart-device`). The setting-change message
-  Windows' own tool broadcasts (`TabletPCDigitizerMappingChanged`) didn't apply it.
-- With the placeholder EDID the monitor path is different, so touch goes elsewhere until the value names that path.
-
-## The multi-touch lock
-
-The touch controller boots in mouse mode (report `0x07`, one finger). Windows switches it to multi-touch by
-setting feature report `0x21` (Input Mode) to `21 02 00`. Sending exactly that from macOS, at any time, any
-number of times, does nothing.
-
-The controller decides during enumeration: if the host reads the string descriptors length-first (2 bytes, then
-the full length) before `SET_CONFIGURATION`, it withholds multi-touch reports. macOS reads them that way, in
-the kernel, before any driver runs. Linux reads each string once with a 255-byte buffer and gets multi-touch.
-Reference: [TinyUSB issue 4346](https://github.com/hathach/tinyusb/issues/4346).
-
-Ruled out on macOS: replaying Windows' requests byte for byte, matching its timing (40 ms after configuration),
-re-reading strings at 255 bytes afterwards, a bus reset without re-enumeration, and a 28 s burst of mode
-switches.
-
-The bridge enumerates the controller without reading strings, sends the mode switch, and presents the same
-digitizer descriptor to the Mac.
-
-## Multi-touch report
-
-Report `0x0D`, 54 bytes:
-
-| Bytes | Field |
-| --- | --- |
-| 0 | Report ID `0x0D` |
-| 1–50 | 10 contacts × 5 bytes: tip (bit 0), contact ID (bits 4–7), X (16 bit, 0–16383), Y (16 bit, 0–9599) |
-| 51–52 | Scan time (constant on this firmware) |
-| 53 | Contact count |
-
-Reports arrive every 8 ms while touched, including when fingers are still. A new finger takes the first slot
-and shifts the others, so track contacts by ID, not slot.
-
-## Versions
+### Versions and driver updates
 
 `scripts/version.sh` labels builds: the tag (`v0.2.0`) on a tagged commit, `dev-<sha>` otherwise. The build
 number is the commit count, so driver updates always count up. The label is stamped into the driver's
@@ -137,7 +121,7 @@ personalities (`XeneonVersion`), the app, and the bridge (boot log, status line,
 finds the running driver's build by matching the live service's code hash (`IOUserServerCDHash`) against the
 installed copies in `/Library/SystemExtensions`.
 
-## Driver structure
+### Driver structure
 
 - `XeneonTouchMT`: digitizer interface (bridge, or the direct cable if the controller ever unlocks).
 - `XeneonTouch`: mouse interface on the direct cable. Converts report 7 to single touch.
@@ -149,3 +133,33 @@ installed copies in `/Library/SystemExtensions`.
   ("terminating for upgrade") and blocked further installs until a restart.
 - All personalities set `IOUserServerOneProcess`, so they share state (`XeneonShared.cpp`).
 - Report parsing and scaling are in `TouchLogic.h`, plain C++ that `tests/` checks on any host.
+
+## Windows
+
+### HDMI recovery on Windows
+
+The first time the placeholder appears on an output, the app uses the same DDC/CI reset as on the Mac (`SetVCPFeature`, no
+administrator needed). Measured on Windows, in seconds after the placeholder appeared:
+
+- Attempts at 7, 11 and 15 s didn't take: the Xeneon Edge went to USB-C and back but kept the placeholder. Attempts from
+  22 s on worked. The app starts at 20 s.
+- Nothing found over DDC/CI says when it's ready. Of 14 VCP values, the last change was at 9 s.
+- It reports USB-C (VCP `0x60`) about 1 s after the switch. It can go back to HDMI then; the 5 s stay isn't needed.
+- The placeholder goes 10 s after the switch back to HDMI, and the real EDID comes 2 s later.
+
+After that, the app skips the reset. An EDID override (`EDID_OVERRIDE` under the placeholder's `Device Parameters`, values `0`
+and `1` holding the real EDID's two blocks) makes it offer 2560 × 720 as soon as the display connects, and the Xeneon Edge
+shows it. No reset, no blackout. Windows still treats the placeholder as another monitor (`SYN3000`), with its own
+resolution, position and touch mapping, so the app sets those. The key can only be added once Windows has seen the
+placeholder on that output.
+
+### Touch mapping on Windows
+
+Windows turns on multi-touch by itself, but it can send touch to the wrong monitor. The choice is stored in
+`HKLM\SOFTWARE\Microsoft\Wisp\Pen\Digimon`: value name `20-<touch device interface path>`, data
+`<monitor interface path>`. Without a value for the touch device, the Xeneon Edge's touch went to the main display.
+
+- The bridge and the direct cable are different touch devices, so each needs its own value.
+- A new value takes effect when the touch device restarts (`pnputil /restart-device`). The setting-change message
+  Windows' own tool broadcasts (`TabletPCDigitizerMappingChanged`) didn't apply it.
+- With the placeholder EDID the monitor path is different, so touch goes elsewhere until the value names that path.
