@@ -56,7 +56,7 @@ static class Program
                 return;
             }
             var problem = Admin.RunElevated(Admin.Setup);
-            if (problem != null) MessageBox.Show(problem, title);
+            if (problem != null) MessageBox.Show($"{problem} Version {installed} is still installed.", title);
             once.ReleaseMutex();
         }
         Process.Start(new ProcessStartInfo(Admin.InstalledExe) { UseShellExecute = true });
