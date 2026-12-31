@@ -154,7 +154,7 @@ After that, the app skips the reset. An EDID override (`EDID_OVERRIDE` under the
 and `1` holding the real EDID's two blocks) makes it offer 2560 × 720 as soon as the display connects, and the Xeneon Edge
 shows it. No reset, no blackout. If Windows takes the override while the app waits to reset, the app leaves the input alone.
 iCUE finds the Xeneon Edge by its real ID, so with the placeholder it says "HDMI Not Connected" and its widgets don't
-work. **Reset the Xeneon Edge's HDMI input** in the tray menu brings the real ID back. Windows still treats the placeholder as another monitor (`SYN3000`), with its own
+work. **Correct incorrect EDID** in the tray menu (off by default) makes the app reset the input for that too. Windows still treats the placeholder as another monitor (`SYN3000`), with its own
 resolution, position and touch mapping, so the app sets those. The key can only be added once Windows has seen the
 placeholder on that output.
 

@@ -28,6 +28,13 @@ Other devices, such as some KVMs and dummy plugs, can show the same wrong detail
 output where Windows has seen the real Xeneon Edge. On a new one, replug the HDMI cable or choose **Reset the Xeneon Edge's
 HDMI input** in the tray menu.
 
+### iCUE widgets
+
+iCUE only finds the Xeneon Edge by its real EDID. After the quick fix the picture is right, but iCUE says "HDMI Not
+Connected". If you use iCUE's widgets, tick **Correct incorrect EDID** in the tray menu (off by default). The app then
+resets the HDMI input whenever the wrong EDID appears, which takes about 40 seconds and turns the screen black for part of
+it. If two rounds of resets don't bring the real EDID back, it stops and keeps the right resolution.
+
 **Update:** run the new version and click **OK**. The tray icon keeps its place.
 **Remove:** choose **Remove** in the tray menu.
 
