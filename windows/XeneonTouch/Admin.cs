@@ -107,8 +107,7 @@ static class Admin
     static void DoRemove()
     {
         Run("schtasks.exe", "/delete", "/tn", TaskName, "/f");
-        foreach (var connector in KnownConnectors())
-            if (HasOverride(connector)) Registry.LocalMachine.DeleteSubKeyTree(OverrideKey(connector));
+        RemoveOverrides();
 
         // Touch mapped to the placeholder goes back to the real screen, which is how Windows' own tool would leave it.
         using (var key = Registry.LocalMachine.OpenSubKey(DigimonKey, writable: true))
@@ -125,11 +124,34 @@ static class Admin
     /// </summary>
     static void DeleteInstallFolder()
     {
-        var attempts = $"for /l %i in (1,1,60) do @(if not exist \"{InstallFolder}\" exit) & rmdir /s /q \"{InstallFolder}\" 2>nul & ping -n 2 127.0.0.1 >nul";
+        var attempts = $"for /l %i in (1,1,60) do @((if not exist \"{InstallFolder}\" exit) & rmdir /s /q \"{InstallFolder}\" 2>nul & ping -n 2 127.0.0.1 >nul)";
         Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), $"/d /c {attempts}")
         {
             CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Environment.SystemDirectory,
         })?.Dispose();
+    }
+
+    /// <summary>
+    /// Removes the override from every output that has ours. Not only from KnownConnectors: setup may have added one on a PC
+    /// that has seen just the placeholder.
+    /// </summary>
+    static void RemoveOverrides()
+    {
+        var ours = OverrideBlocks();
+        using var outputs = Registry.LocalMachine.OpenSubKey(DisplayKey + Ids.Placeholder);
+        foreach (var connector in outputs?.GetSubKeyNames() ?? [])
+        {
+            using (var key = Registry.LocalMachine.OpenSubKey(OverrideKey(connector)))
+                if (key?.GetValue("0") is not byte[] first || !first.AsSpan().SequenceEqual(ours[0])) continue;
+            Registry.LocalMachine.DeleteSubKeyTree(OverrideKey(connector));
+            Log.Write($"override removed for {connector}");
+        }
+    }
+
+    static byte[][] OverrideBlocks()
+    {
+        using var hex = new StreamReader(typeof(Admin).Assembly.GetManifestResourceStream("edid.hex")!);
+        return Logic.EdidBlocks(hex.ReadToEnd());
     }
 
     static string OverrideKey(string connector) => $@"{DisplayKey}{Ids.Placeholder}\{connector}\Device Parameters\EDID_OVERRIDE";
@@ -142,8 +164,7 @@ static class Admin
     {
         using var parameters = Registry.LocalMachine.OpenSubKey(Path.GetDirectoryName(OverrideKey(connector))!, writable: true);
         if (parameters == null) return;
-        using var hex = new StreamReader(typeof(Admin).Assembly.GetManifestResourceStream("edid.hex")!);
-        var blocks = Logic.EdidBlocks(hex.ReadToEnd());
+        var blocks = OverrideBlocks();
         using var key = parameters.CreateSubKey("EDID_OVERRIDE");
         for (int i = 0; i < blocks.Length; i++) key.SetValue(i.ToString(), blocks[i], RegistryValueKind.Binary);
         Log.Write($"override added for {connector}");
