@@ -55,7 +55,7 @@ The menu shows the version and what the app sees. **Open log** opens `%LOCALAPPD
 | `C:\Program Files\Xeneon Touch` | The app. Only an administrator can change it. |
 | Scheduled task `XeneonTouch sign-in` | Starts the app at sign-in, without administrator rights. It closes again at once if **Start at sign-in** is off. |
 | Scheduled task `XeneonTouch` | Lets the app remap touch without a prompt. It takes no input and only acts on the Xeneon Edge. |
-| `EDID_OVERRIDE` for the placeholder display (`SYN3000`) on the Xeneon Edge's video output | The right screen details. Another device that shows this placeholder on the same output gets them too, until the app removes them after about a minute without the Xeneon Edge's touch. That device may then need a replug. |
+| `EDID_OVERRIDE` for the placeholder display (`SYN3000`) on the Xeneon Edge's video output | The right screen details. Another device that shows this placeholder on the same output gets them too, until the app removes them after about a minute without the Xeneon Edge's touch while the displays are on. That device may then need a replug. |
 | Touch mapping in `HKLM\SOFTWARE\Microsoft\Wisp\Pen\Digimon` | Points touch at the Xeneon Edge. **Remove** leaves it on the real screen. |
 
 ## Build

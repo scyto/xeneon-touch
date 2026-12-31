@@ -157,7 +157,8 @@ The placeholder's ID isn't unique to the Xeneon Edge, and once overridden Window
 app takes a placeholder for the Xeneon Edge only if its touch device is connected and Windows has seen the real EDID on that
 output. On any other output it does nothing until the user chooses the reset. If a placeholder stays on an overridden output
 for a minute with no Xeneon Edge touch, the app removes the override, and adds it again when the Xeneon Edge and its touch are
-back. Not covered: another such device on that output while the Xeneon Edge's touch is connected to the same PC.
+back. It only counts while the displays are on: when Windows turns them off, the Xeneon Edge's touch controller disconnects too
+(seen over USB-C). Not covered: another such device on that output while the Xeneon Edge's touch is connected to the same PC.
 
 ### Touch mapping on Windows
 

@@ -61,6 +61,7 @@ sealed class TrayApp : ApplicationContext
         tray = new() { ContextMenuStrip = menu, Icon = off, Text = "Xeneon Touch", Visible = true };
         tray.BalloonTipClicked += (_, _) => balloonClick?.Invoke();
 
+        DisplayPower.Watch();
         setUp = Admin.IsSetUp();
         if (setUp && InRunKey()) SetStart(true);   // from a version without the sign-in task
         SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
@@ -110,8 +111,9 @@ sealed class TrayApp : ApplicationContext
             StartApply();
         }
 
-        // Another device is on an output that has the override: the task removes it.
-        strangerPolls = setUp && Logic.Strangers(s).Any(m => Admin.HasOverride(Logic.Connector(m.Path))) ? strangerPolls + 1 : 0;
+        // Another device is on an output that has the override: the task removes it. Only while the displays are on, because
+        // the Xeneon Edge's touch goes when they turn off.
+        strangerPolls = setUp && DisplayPower.On && Logic.Strangers(s).Any(m => Admin.HasOverride(Logic.Connector(m.Path))) ? strangerPolls + 1 : 0;
         if (strangerPolls == StrangerPolls) StartApply();
 
         offPolls = picture == Picture.Off && !recovering ? offPolls + 1 : 0;
