@@ -1,0 +1,27 @@
+name: Changes
+
+# Which apps a pull request or push affects (scripts/changed.sh). Called by CI and CodeQL, to skip the other app's jobs.
+on:
+  workflow_call:
+    inputs:
+      all: { type: boolean, default: false, description: "Don't compare: both apps" }
+    outputs:
+      mac: { value: "${{ jobs.changes.outputs.mac }}" }
+      windows: { value: "${{ jobs.changes.outputs.windows }}" }
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      mac: ${{ steps.changed.outputs.mac }}
+      windows: ${{ steps.changed.outputs.windows }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { fetch-depth: 0 }
+      - id: changed
+        env: { BASE: "${{ !inputs.all && (github.event.pull_request.base.sha || github.event.before) || '' }}" }
+        run: scripts/changed.sh "$BASE" | tee -a "$GITHUB_OUTPUT"
