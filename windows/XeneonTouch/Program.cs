@@ -12,6 +12,8 @@ static class Program
     {
         if (args is [Admin.Apply or Admin.Setup or Admin.Remove]) return Admin.Execute(args[0]);
 
+        if (args is [Admin.SignIn] && !TrayApp.StartAtSignIn) return 0;
+
         ApplicationConfiguration.Initialize();
         if (!Admin.RunningInstalled && Admin.IsSetUp()) { Update(); return 0; }
 
@@ -19,6 +21,7 @@ static class Program
         {
             if (!first)
             {
+                if (args is [Admin.SignIn]) return 0;
                 MessageBox.Show("Xeneon Touch is already running. Look for its icon in the taskbar's tray.", "Xeneon Touch");
                 return 0;
             }

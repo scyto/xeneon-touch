@@ -14,8 +14,9 @@ namespace XeneonTouch;
 static class Admin
 {
     public const string Apply = "--apply", Setup = "--setup", Remove = "--remove";
+    public const string SignIn = "--sign-in";   // not elevated: how the sign-in task starts the app
 
-    const string TaskName = "XeneonTouch";
+    const string TaskName = "XeneonTouch", SignInTaskName = "XeneonTouch sign-in";
     const string DisplayKey = @"SYSTEM\CurrentControlSet\Enum\DISPLAY\";
     const string DigimonKey = @"SOFTWARE\Microsoft\Wisp\Pen\Digimon";
 
@@ -100,13 +101,15 @@ static class Admin
             File.Copy(Environment.ProcessPath!, InstalledExe, overwrite: true);
         }
         foreach (var connector in KnownConnectors()) AddOverride(connector);
-        CreateTask();
+        CreateApplyTask();
+        CreateSignInTask();
         DoApply();
     }
 
     static void DoRemove()
     {
         Run("schtasks.exe", "/delete", "/tn", TaskName, "/f");
+        Run("schtasks.exe", "/delete", "/tn", SignInTaskName, "/f");
         RemoveOverrides();
 
         // Touch mapped to the placeholder goes back to the real screen, which is how Windows' own tool would leave it.
@@ -185,23 +188,38 @@ static class Admin
         }
     }
 
-    static void CreateTask()
+    /// <summary>Apply, started by the app without a prompt.</summary>
+    static void CreateApplyTask() => CreateTask(TaskName, "Points the Xeneon Edge's touch at its screen. Started by Xeneon Touch.", Apply, "",
+        $"<UserId>{WindowsIdentity.GetCurrent().User!.Value}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel>",
+        "IgnoreNew", "PT1M");
+
+    /// <summary>
+    /// Starts the app for whoever signs in, without administrator rights. Windows starts apps from the Run key late and one by
+    /// one; a task doesn't wait for that. The app leaves again at once if the user hasn't turned on "Start at sign-in", so
+    /// changing that needs no administrator.
+    /// </summary>
+    static void CreateSignInTask() => CreateTask(SignInTaskName, "Starts Xeneon Touch at sign-in, if it's turned on in its menu.", SignIn,
+        "<LogonTrigger><Enabled>true</Enabled></LogonTrigger>",
+        "<GroupId>S-1-5-32-545</GroupId><RunLevel>LeastPrivilege</RunLevel>",   // Users
+        "Parallel", "PT0S");
+
+    static void CreateTask(string name, string description, string argument, string trigger, string principal, string instances, string timeLimit)
     {
-        var user = WindowsIdentity.GetCurrent().User!.Value;
         var xml = $"""
             <?xml version="1.0" encoding="UTF-16"?>
             <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-              <RegistrationInfo><Description>Points the Xeneon Edge's touch at its screen. Started by Xeneon Touch.</Description></RegistrationInfo>
-              <Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+              <RegistrationInfo><Description>{System.Security.SecurityElement.Escape(description)}</Description></RegistrationInfo>
+              <Triggers>{trigger}</Triggers>
+              <Principals><Principal id="Author">{principal}</Principal></Principals>
               <Settings>
-                <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+                <MultipleInstancesPolicy>{instances}</MultipleInstancesPolicy>
                 <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
                 <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
                 <AllowStartOnDemand>true</AllowStartOnDemand>
-                <ExecutionTimeLimit>PT1M</ExecutionTimeLimit>
+                <ExecutionTimeLimit>{timeLimit}</ExecutionTimeLimit>
                 <Priority>4</Priority>
               </Settings>
-              <Actions Context="Author"><Exec><Command>"{System.Security.SecurityElement.Escape(InstalledExe)}"</Command><Arguments>{Apply}</Arguments></Exec></Actions>
+              <Actions Context="Author"><Exec><Command>"{System.Security.SecurityElement.Escape(InstalledExe)}"</Command><Arguments>{argument}</Arguments></Exec></Actions>
             </Task>
             """;
         // In Program Files, not the temp folder, so nothing else can change it before schtasks reads it.
@@ -209,7 +227,7 @@ static class Admin
         File.WriteAllText(file, xml, System.Text.Encoding.Unicode);
         try
         {
-            if (Run("schtasks.exe", "/create", "/tn", TaskName, "/xml", file, "/f") != 0) throw new InvalidOperationException("couldn't create the scheduled task");
+            if (Run("schtasks.exe", "/create", "/tn", name, "/xml", file, "/f") != 0) throw new InvalidOperationException($"couldn't create the scheduled task {name}");
         }
         finally { File.Delete(file); }
     }

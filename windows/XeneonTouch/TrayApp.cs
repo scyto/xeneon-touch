@@ -8,7 +8,7 @@ namespace XeneonTouch;
 sealed class TrayApp : ApplicationContext
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunValue = "XeneonTouch";
-    const string SettingsKey = @"Software\XeneonTouch", AlwaysOnValue = "AlwaysOn";
+    const string SettingsKey = @"Software\XeneonTouch", AlwaysOnValue = "AlwaysOn", StartValue = "StartAtSignIn";
     public const string ExitEvent = @"Local\XeneonTouch.Exit";          // set by a newer copy that wants to replace this one
     const int PollMs = 1000;
     const int OffPolls = 5;                                             // it's out of the desktop for a moment while displays reconnect
@@ -61,6 +61,7 @@ sealed class TrayApp : ApplicationContext
         tray.BalloonTipClicked += (_, _) => balloonClick?.Invoke();
 
         setUp = Admin.IsSetUp();
+        if (setUp && InRunKey()) SetStart(true);   // from a version without the sign-in task
         SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
         exitWait = ThreadPool.RegisterWaitForSingleObject(exitEvent, (_, _) => ui.Post(_ => { if (!recovering && !busy) ExitThread(); }, null), null, Timeout.Infinite, false);
         timer.Tick += (_, _) => Poll();
@@ -234,7 +235,7 @@ sealed class TrayApp : ApplicationContext
 
     async void Remove()
     {
-        if (MessageBox.Show("Remove Xeneon Touch's changes from Windows? This deletes the scheduled task, the EDID override and the installed app.",
+        if (MessageBox.Show("Remove Xeneon Touch's changes from Windows? This deletes the scheduled tasks, the EDID override and the installed app.",
                 "Xeneon Touch", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
         if (!await Elevated(Admin.Remove, "Xeneon Touch is removed", "Its changes to Windows are undone.")) return;
         SetStart(false);
@@ -268,18 +269,26 @@ sealed class TrayApp : ApplicationContext
         set { using var key = Registry.CurrentUser.CreateSubKey(SettingsKey); key.SetValue(AlwaysOnValue, value ? 1 : 0); }
     }
 
-    string StartCommand => $"\"{(setUp ? Admin.InstalledExe : Environment.ProcessPath)}\"";
+    /// <summary>Read when the sign-in task starts the app (see Admin). Until setup there's no task, so the Run key does it.</summary>
+    public static bool StartAtSignIn
+    {
+        get { using var key = Registry.CurrentUser.OpenSubKey(SettingsKey); return key?.GetValue(StartValue) is 1; }
+        private set { using var key = Registry.CurrentUser.CreateSubKey(SettingsKey); key.SetValue(StartValue, value ? 1 : 0); }
+    }
 
-    bool StartsAtSignIn()
+    static bool InRunKey()
     {
         using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-        return string.Equals(key?.GetValue(RunValue) as string, StartCommand, StringComparison.OrdinalIgnoreCase);
+        return key?.GetValue(RunValue) != null;
     }
+
+    bool StartsAtSignIn() => setUp ? StartAtSignIn : InRunKey();
 
     void SetStart(bool on)
     {
+        if (setUp) StartAtSignIn = on;
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (on) key.SetValue(RunValue, StartCommand);
+        if (on && !setUp) key.SetValue(RunValue, $"\"{Environment.ProcessPath}\"");
         else key.DeleteValue(RunValue, throwOnMissingValue: false);
     }
 

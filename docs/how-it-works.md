@@ -174,3 +174,9 @@ isn't known.
   `ChangeDisplaySettingsEx`: first with `CDS_NORESET`, then a second call to apply it. In a single call it fails (-1).
 - That leaves the other displays alone. Layouts are saved in `HKCU\Software\XeneonTouch\Layouts`, one for each set of
   displays, with the Xeneon Edge under the same name whichever EDID it shows.
+
+### Starting at sign-in
+
+On the test PC Windows started the first app from the `Run` keys 36 s after the desktop, then the others one by one in registry
+order; this app came last, at 85 s. An app started by a sign-in task was up after 4 s, so setup makes a task instead. Only an
+administrator can change such a task, so the menu's **Start at sign-in** is a setting the app reads when the task starts it.
