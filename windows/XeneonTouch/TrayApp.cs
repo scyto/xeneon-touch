@@ -299,9 +299,13 @@ sealed class TrayApp : ApplicationContext
     /// <summary>The Xeneon Edge's place on the desktop, or the main display's if Windows isn't using it.</summary>
     static (Rectangle Bounds, int Orientation) XeneonScreen()
     {
-        var xeneon = Logic.Xeneon(Native.TakeSnapshot(), Admin.KnownConnectors());
-        var screen = Screen.AllScreens.FirstOrDefault(s => s.DeviceName == xeneon?.Device);
-        return screen == null ? (Screen.PrimaryScreen!.Bounds, 0) : (screen.Bounds, Native.Orientation(xeneon!));
+        var s = Native.TakeSnapshot();
+        // Unsure: a placeholder that may be it is a better guess than the main display.
+        var known = Admin.KnownConnectors();
+        var xeneon = Logic.Xeneon(s, known) ?? Logic.FindUnsure(s, known);
+        if (xeneon != null && Native.Bounds(xeneon) is { } bounds) return (bounds, Native.Orientation(xeneon));
+        Log.Write($"no Xeneon Edge on the desktop to show a window on (monitors: {string.Join(", ", s.Monitors.Select(m => Logic.PnpId(m.Path)))}, touch: {s.Touch.Count})");
+        return (Screen.PrimaryScreen!.Bounds, 0);
     }
 
     void TestTouch()

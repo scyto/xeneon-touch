@@ -174,6 +174,16 @@ static class Native
 
     public static Point? Position(MonitorInfo monitor) => Mode(monitor.Device, ENUM_CURRENT_SETTINGS) is { } m ? new(m.X, m.Y) : null;
 
+    /// <summary>
+    /// A monitor's place on the desktop, asked from Windows now. WinForms' Screen keeps a list that can be out of date after a
+    /// display change.
+    /// </summary>
+    public static Rectangle? Bounds(MonitorInfo monitor)
+    {
+        var info = new MONITORINFOEX { Size = Marshal.SizeOf<MONITORINFOEX>() };
+        return GetMonitorInfoW(monitor.Handle, ref info) ? Rectangle.FromLTRB(info.Monitor.Left, info.Monitor.Top, info.Monitor.Right, info.Monitor.Bottom) : null;
+    }
+
     /// <summary>How Windows turns the picture: 0 to 3 quarter turns.</summary>
     public static int Orientation(MonitorInfo monitor) => (int)(Mode(monitor.Device, ENUM_CURRENT_SETTINGS)?.Orientation ?? 0);
 

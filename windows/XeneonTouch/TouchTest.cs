@@ -41,6 +41,7 @@ sealed class TouchTest : Form
         close.Click += (_, _) => Close();
         Controls.Add(close);
         close.Location = new(ClientSize.Width - close.Width - 24, 24);
+        Shown += (_, _) => Fill();   // again: a monitor with another scale can move or resize a new window
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
     }
 

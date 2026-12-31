@@ -159,6 +159,7 @@ sealed class HoldPrompt : Form
         stack.Controls.Add(cancel, 0, 3);
         Controls.Add(stack);
         cancel.Click += (_, _) => Cancelled = true;
+        Shown += (_, _) => Bounds = screen;   // again: a monitor with another scale can move or resize a new window
     }
 
     public void Say(string text, string more, bool canCancel) => (title.Text, detail.Text, cancel.Visible) = (text, more, canCancel);
