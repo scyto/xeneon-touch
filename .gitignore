@@ -11,3 +11,8 @@ bridge/.deps/
 bridge/build-ci/
 XeneonTouch.xcodeproj/
 bridge/xeneon_bridge.uf2
+
+# Windows app
+windows/**/bin/
+windows/**/obj/
+windows/out/

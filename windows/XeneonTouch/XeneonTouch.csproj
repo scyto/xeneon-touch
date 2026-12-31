@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AssemblyName>XeneonTouch</AssemblyName>
+    <RootNamespace>XeneonTouch</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Company>scyto</Company>
+    <Product>Xeneon Touch</Product>
+    <Copyright>Copyright (C) 2026 Alex Balcanquall. GPL-3.0.</Copyright>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- One exe that needs nothing installed -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>embedded</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="../../docs/edid/xeneon-edge-hdmi.hex" LogicalName="edid.hex" />
+  </ItemGroup>
+
+  <!-- The same version label as scripts/version.sh: the v* tag on a tagged commit, otherwise dev-<sha>[-dirty] -->
+  <Target Name="XeneonVersion" BeforeTargets="GetAssemblyVersion;GenerateAssemblyInfo">
+    <Exec Command="git describe --tags --exact-match --match v*" ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_XtTag" />
+      <Output TaskParameter="ExitCode" PropertyName="_XtTagExit" />
+    </Exec>
+    <Exec Command="git rev-parse --short=7 HEAD" ConsoleToMSBuild="true" StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_XtSha" />
+    </Exec>
+    <Exec Command="git diff --quiet HEAD --" IgnoreExitCode="true" StandardOutputImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_XtDirty" />
+    </Exec>
+    <PropertyGroup>
+      <InformationalVersion>dev-$(_XtSha)</InformationalVersion>
+      <InformationalVersion Condition="'$(_XtTagExit)' == '0'">$(_XtTag)</InformationalVersion>
+      <InformationalVersion Condition="'$(_XtDirty)' != '0'">$(InformationalVersion)-dirty</InformationalVersion>
+    </PropertyGroup>
+  </Target>
+</Project>

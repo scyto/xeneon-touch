@@ -15,6 +15,9 @@ jobs:
   firmware:
     uses: ./.github/workflows/firmware.yml
 
+  windows:
+    uses: ./.github/workflows/windows.yml
+
   macos:
     name: App and driver (unsigned compile check)
     runs-on: macos-latest

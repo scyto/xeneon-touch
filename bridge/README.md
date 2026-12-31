@@ -4,7 +4,8 @@ Firmware for a [Waveshare RP2350-USB-A](https://www.waveshare.com/wiki/RP2350-US
 Xeneon Edge's USB-C cable and the Mac, and unlocks multi-touch.
 
 It connects to the Xeneon Edge's touch controller without reading its string descriptors, sends the multi-touch
-switch, and presents the same touch digitizer to the Mac as "Xeneon Touch Bridge". Why this is needed:
+switch, and presents the same touch digitizer to the Mac as "Xeneon Touch Bridge". It's for Macs: Windows does multi-touch
+without it, but a PC works with it connected too. Why this is needed:
 [../docs/how-it-works.md](../docs/how-it-works.md#the-multi-touch-lock).
 
 ## Wiring

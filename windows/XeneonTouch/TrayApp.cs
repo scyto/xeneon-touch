@@ -1,0 +1,331 @@
+using System.Diagnostics;
+using System.Drawing.Drawing2D;
+using Microsoft.Win32;
+
+namespace XeneonTouch;
+
+/// <summary>The tray icon: watches the display and the touch device, and fixes the resolution and the touch mapping.</summary>
+sealed class TrayApp : ApplicationContext
+{
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunValue = "XeneonTouch";
+    const string SettingsKey = @"Software\XeneonTouch", AlwaysOnValue = "AlwaysOn", StartValue = "StartAtSignIn";
+    public const string ExitEvent = @"Local\XeneonTouch.Exit";          // set by a newer copy that wants to replace this one
+    const int PollMs = 1000;
+    const int OffPolls = 5;                                             // it's out of the desktop for a moment while displays reconnect
+    const int LayoutPolls = 10;                                         // a layout that stays this long is the user's, so save it
+    const int WrongMonitorPolls = 12;                                   // touch goes elsewhere for a moment when the display reconnects
+    const int StrangerPolls = 60;                                       // a placeholder this long without touch isn't the Xeneon Edge
+    static readonly TimeSpan OverrideWait = TimeSpan.FromSeconds(5);    // for an override to show; without it, reset the input
+
+    readonly NotifyIcon tray;
+    readonly System.Windows.Forms.Timer timer = new() { Interval = PollMs };
+    readonly ToolStripMenuItem pictureLine = new() { Enabled = false }, touchLine = new() { Enabled = false };
+    readonly ToolStripMenuItem turnOnItem, setupItem, removeItem, mapItem, recoverItem, alwaysOnItem, startItem, exitItem;
+    readonly Icon ok = DrawIcon(Color.FromArgb(0x3D, 0xB8, 0x6A)), attention = DrawIcon(Color.Orange), off = DrawIcon(Color.Gray);
+    readonly SynchronizationContext ui;
+    readonly EventWaitHandle exitEvent = new(false, EventResetMode.AutoReset, ExitEvent);
+    readonly RegisteredWaitHandle exitWait;
+
+    Picture picture;
+    TouchTarget target;
+    string lastState = "", xeneonPath = "";
+    string placedSet = "";       // the set of displays whose layout was last put back
+    string currentLayout = "";
+    string? recoveryText;        // set while a recovery runs
+    bool setUp, recovering, recoveryFailed, busy;
+    int offPolls, turnOnTries, layoutPolls, wrongMonitorPolls, strangerPolls, applyTries, overrideTries, modeTries;
+    DateTime nextApply;
+    Action? balloonClick;
+
+    public TrayApp()
+    {
+        ui = new WindowsFormsSynchronizationContext();
+        SynchronizationContext.SetSynchronizationContext(ui);   // the first Poll runs before the message loop does
+        turnOnItem = new("Turn on the Xeneon Edge", null, (_, _) => TurnOn());
+        setupItem = new("Set up (asks for an administrator)", null, (_, _) => SetUp());
+        removeItem = new("Remove", null, (_, _) => Remove());
+        mapItem = new("Map touch to the Xeneon Edge", null, (_, _) => MapTouch());
+        recoverItem = new("Reset the Xeneon Edge's HDMI input", null, (_, _) => Recover());
+        alwaysOnItem = new("Always turn on the Xeneon Edge", null, (_, _) => AlwaysOn = !AlwaysOn);
+        startItem = new("Start at sign-in", null, (_, _) => StartAtSignIn = !StartAtSignIn);
+        exitItem = new("Exit", null, (_, _) => ExitThread());
+        var menu = new ContextMenuStrip();
+        menu.Items.AddRange([
+            new ToolStripMenuItem($"Xeneon Touch {Log.Version}") { Enabled = false }, pictureLine, touchLine,
+            new ToolStripSeparator(), turnOnItem, setupItem, mapItem, recoverItem,
+            new ToolStripSeparator(), alwaysOnItem, startItem,
+            new ToolStripMenuItem("Open log", null, (_, _) => Process.Start(new ProcessStartInfo(Log.File) { UseShellExecute = true })),
+            removeItem, exitItem]);
+        menu.Opening += (_, _) => { Poll(); startItem.Checked = StartAtSignIn; alwaysOnItem.Checked = AlwaysOn; };
+
+        tray = new() { ContextMenuStrip = menu, Icon = off, Text = "Xeneon Touch", Visible = true };
+        tray.BalloonTipClicked += (_, _) => balloonClick?.Invoke();
+
+        DisplayPower.Watch();
+        setUp = Admin.IsSetUp();
+        if (setUp) ClearRunKey();
+        SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
+        exitWait = ThreadPool.RegisterWaitForSingleObject(exitEvent, (_, _) => ui.Post(_ => { if (!recovering && !busy) ExitThread(); }, null), null, Timeout.Infinite, false);
+        timer.Tick += (_, _) => Poll();
+        timer.Start();
+        Poll();
+        if (!setUp) Balloon("Finish setting up Xeneon Touch", "Click here. Windows asks for an administrator once, and then fixes happen by themselves.", SetUp);
+    }
+
+    void OnDisplayChanged(object? sender, EventArgs e) => ui.Post(_ => Poll(), null);
+
+    void Poll()
+    {
+        var known = Admin.KnownConnectors();
+        var s = Native.TakeSnapshot();
+        var xeneon = Logic.Xeneon(s, known);
+        picture = Logic.PictureOf(s, known);
+        target = s.Target(xeneon);
+
+        var state = $"picture {picture}, touch {target}";
+        if (state != lastState) Log.Write(lastState = state);
+        if (xeneon != null && xeneon.Path != xeneonPath) { xeneonPath = xeneon.Path; placedSet = ""; applyTries = overrideTries = modeTries = 0; }
+        if (picture is Picture.Absent or Picture.Off or Picture.Unsure) { xeneonPath = ""; recoveryFailed = false; }
+
+        switch (picture)
+        {
+            case Picture.Overridden when modeTries < 3 && !Native.IsNative(xeneon!):
+                // To Windows this is another monitor, with its own resolution.
+                modeTries++;
+                Native.SetNative(xeneon!, SavedPosition(s, xeneon!));
+                KeepLayout(xeneon!);
+                break;
+            case Picture.Real or Picture.Overridden:
+                recoveryFailed = false;
+                KeepLayout(xeneon!);
+                break;
+            case Picture.Placeholder when !recovering && !recoveryFailed && !OverrideComing(xeneon!):
+                Recover();
+                break;
+        }
+
+        // For the next time the placeholder shows on this output.
+        if (xeneon != null && target != TouchTarget.NoTouch && setUp && overrideTries < 3 && DateTime.UtcNow >= nextApply && Admin.LacksOverride(Logic.Connector(xeneon.Path)))
+        {
+            overrideTries++;
+            StartApply();
+        }
+
+        // Another device is on an output that has the override: the task removes it. Only while the displays are on, because
+        // the Xeneon Edge's touch goes when they turn off.
+        strangerPolls = setUp && DisplayPower.On && Logic.Strangers(s).Any(m => Admin.HasOverride(Logic.Connector(m.Path))) ? strangerPolls + 1 : 0;
+        if (strangerPolls == StrangerPolls) StartApply();
+
+        offPolls = picture == Picture.Off && !recovering ? offPolls + 1 : 0;
+        if (picture is not Picture.Off) turnOnTries = 0;
+        if (offPolls > 0 && offPolls % OffPolls == 0 && AlwaysOn && turnOnTries < 3) { turnOnTries++; TurnOn(); return; }
+        if (offPolls == OffPolls && !AlwaysOn) Balloon("Windows isn't using the Xeneon Edge", "Click here to turn it on.", TurnOn);
+
+        bool wrongMonitor = picture is Picture.Real or Picture.Overridden && target == TouchTarget.OtherMonitor && !busy && !recovering;
+        wrongMonitorPolls = wrongMonitor ? wrongMonitorPolls + 1 : 0;
+        if (target == TouchTarget.XeneonEdge) applyTries = 0;
+        if (wrongMonitor && setUp && applyTries < 3 && DateTime.UtcNow >= nextApply) { applyTries++; StartApply(); }
+        if (wrongMonitorPolls == WrongMonitorPolls)
+            Balloon("Touch goes to the wrong monitor", "Click here to map it to the Xeneon Edge. Windows will ask for an administrator.", MapTouchElevated);
+
+        Show();
+    }
+
+    /// <summary>
+    /// When the Xeneon Edge or another display comes back, puts all of them where they were with the same set of displays.
+    /// After that a move is the user's, so save it.
+    /// </summary>
+    void KeepLayout(MonitorInfo xeneon)
+    {
+        var monitors = Native.TakeSnapshot().Monitors;
+        if (Layout.Of(monitors.Select(m => (m, Native.Position(m))), xeneon) is not { } layout) return;
+        var set = Layout.SetName(layout.Keys);
+        var now = Layout.Write(layout);
+        if (set != placedSet)
+        {
+            placedSet = set;
+            if (Layout.Load(set) is { } saved && Layout.Write(saved) != now)
+                Native.Place(monitors.Select(m => (m, saved[Layout.Name(m, xeneon)])));
+            currentLayout = "";
+        }
+        else if (now != currentLayout) { currentLayout = now; layoutPolls = 0; }
+        else if (++layoutPolls == LayoutPolls) Layout.Save(layout);
+    }
+
+    /// <summary>Where the Xeneon Edge was with the displays that are on now, or null.</summary>
+    static Point? SavedPosition(Snapshot s, MonitorInfo xeneon) =>
+        Layout.Load(Layout.SetName(s.Monitors.Where(m => m.Path != xeneon.Path).Append(xeneon).Select(m => Layout.Name(m, xeneon)))) is { } saved
+            ? saved[Layout.Name(xeneon, xeneon)] : null;
+
+    void TurnOn()
+    {
+        var s = Native.TakeSnapshot();
+        if (Logic.FindOff(s, Admin.KnownConnectors()) is not { } off) return;
+        // Not at 0,0 (it was the main display): Place does that once it's on. Without a saved place, to the right of the others.
+        var place = SavedPosition(s, off) is { } p && p != Point.Empty ? p : new Point(SystemInformation.VirtualScreen.Right, 0);
+        if (!Native.SetNative(off, place)) Balloon("The Xeneon Edge didn't turn on", "Press Win+P and choose Extend.");
+        Poll();
+    }
+
+    /// <summary>There is an override, and Windows may not have applied it yet.</summary>
+    static bool OverrideComing(MonitorInfo placeholder) =>
+        Admin.HasOverride(Logic.Connector(placeholder.Path)) &&
+        Native.ArrivalTime(Logic.InstanceId(placeholder.Path)) is { } arrived && DateTime.UtcNow - arrived is var age &&
+        age >= TimeSpan.Zero && age < OverrideWait;
+
+    /// <summary>Fixes the touch mapping without a prompt. The task takes well under a second; give it a few before another try.</summary>
+    void StartApply()
+    {
+        nextApply = DateTime.UtcNow.AddSeconds(5);
+        Task.Run(Admin.StartApply);
+    }
+
+    void Show()
+    {
+        pictureLine.Text = recoveryText ?? picture switch
+        {
+            Picture.Real => "Display: connected",
+            Picture.Overridden => "Display: connected (wrong EDID corrected)",
+            Picture.Off => "Display: connected, but Windows isn't using it",
+            Picture.Placeholder => "Display: wrong EDID. Replug its HDMI cable.",
+            Picture.Unsure => "Display: may be the Xeneon Edge with a wrong EDID. Replug its HDMI cable, or reset it below.",
+            _ => "Display: not connected",
+        };
+        touchLine.Text = target switch
+        {
+            TouchTarget.XeneonEdge => "Touch: on the Xeneon Edge",
+            TouchTarget.OtherMonitor => "Touch: on another monitor",
+            _ => "Touch: not connected",
+        };
+        bool good = picture is Picture.Real or Picture.Overridden;
+        turnOnItem.Visible = picture == Picture.Off && !recovering;
+        setupItem.Visible = !setUp;
+        removeItem.Visible = startItem.Visible = setUp;
+        setupItem.Enabled = removeItem.Enabled = !busy && !recovering;
+        mapItem.Enabled = good && target == TouchTarget.OtherMonitor && !busy;
+        recoverItem.Enabled = picture is Picture.Placeholder or Picture.Overridden or Picture.Unsure && !recovering;
+        exitItem.Enabled = !recovering;   // stopping a recovery halfway could leave the Xeneon Edge on its USB-C input
+
+        bool bad = recovering || picture is Picture.Placeholder or Picture.Off or Picture.Unsure || (good && target == TouchTarget.OtherMonitor);
+        tray.Icon = bad ? attention : good ? ok : off;
+        var tip = $"Xeneon Touch\n{pictureLine.Text}\n{touchLine.Text}";
+        tray.Text = tip.Length > 127 ? tip[..127] : tip;
+    }
+
+    async void Recover()
+    {
+        if (recovering) return;
+        recovering = true;
+        // The user chose this for a display the app wasn't sure of (it never starts it by itself).
+        var known = Admin.KnownConnectors();
+        string[] chosen = Logic.FindUnsure(Native.TakeSnapshot(), known) is { } unsure ? [Logic.Connector(unsure.Path)] : [];
+        var recovery = new Recovery(() => [.. Admin.KnownConnectors(), .. chosen], text => ui.Post(_ => { if (recovering) { recoveryText = text; Show(); } }, null));
+        bool fixedIt = false;
+        try { fixedIt = await Task.Run(recovery.Run); }
+        catch (Exception e) { Log.Write("recovery: " + e); }
+        recovering = false;
+        recoveryText = null;
+        recoveryFailed = !fixedIt;
+        if (fixedIt) Balloon("Xeneon Edge display fixed", "It started with the wrong EDID. The right one is back.");
+        else if (Logic.PictureOf(Native.TakeSnapshot(), Admin.KnownConnectors()) is Picture.Placeholder or Picture.Unsure)
+            Balloon("Xeneon Edge has the wrong EDID", "Resetting its HDMI input didn't work. Replug its HDMI cable.");
+        Poll();
+    }
+
+    void MapTouch()
+    {
+        if (setUp) StartApply();
+        else MapTouchElevated();
+    }
+
+    async void MapTouchElevated() => await Elevated(Admin.Apply, "Touch mapped", "Touch now goes to the Xeneon Edge.");
+
+    async void SetUp()
+    {
+        if (!await Elevated(Admin.Setup, "Xeneon Touch is set up", "It now fixes the resolution and touch by itself.")) return;
+        setUp = Admin.IsSetUp();
+        StartAtSignIn = true;
+        if (Admin.RunningInstalled) { Poll(); return; }
+        Program.RestartAs = Admin.InstalledExe;
+        ExitThread();
+    }
+
+    async void Remove()
+    {
+        if (MessageBox.Show("Remove Xeneon Touch's changes from Windows? This deletes the scheduled tasks, the EDID override and the installed app.",
+                "Xeneon Touch", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+        if (!await Elevated(Admin.Remove, "Xeneon Touch is removed", "Its changes to Windows are undone.")) return;
+        ClearRunKey();
+        Registry.CurrentUser.DeleteSubKeyTree(SettingsKey, throwOnMissingSubKey: false);
+        ExitThread();
+    }
+
+    async Task<bool> Elevated(string command, string doneTitle, string doneText)
+    {
+        if (busy) return false;
+        busy = true;
+        string? problem;
+        try { problem = await Task.Run(() => Admin.RunElevated(command)); }
+        catch (Exception e) { Log.Write($"{command}: {e}"); problem = "It didn't work. The log has the details."; }
+        busy = false;
+        Balloon(problem == null ? doneTitle : "Nothing was changed", problem ?? doneText);
+        Poll();
+        return problem == null;
+    }
+
+    void Balloon(string title, string text, Action? click = null)
+    {
+        balloonClick = click;
+        tray.ShowBalloonTip(10000, title, text, ToolTipIcon.None);
+    }
+
+    /// <summary>Turn the Xeneon Edge on whenever Windows leaves it out of the desktop, without asking.</summary>
+    static bool AlwaysOn
+    {
+        get { using var key = Registry.CurrentUser.OpenSubKey(SettingsKey); return key?.GetValue(AlwaysOnValue) is not 0; }
+        set { using var key = Registry.CurrentUser.CreateSubKey(SettingsKey); key.SetValue(AlwaysOnValue, value ? 1 : 0); }
+    }
+
+    /// <summary>Read when the sign-in task, which setup makes, starts the app (see Admin). On unless the user turns it off.</summary>
+    public static bool StartAtSignIn
+    {
+        get { using var key = Registry.CurrentUser.OpenSubKey(SettingsKey); return key?.GetValue(StartValue) is not 0; }
+        private set { using var key = Registry.CurrentUser.CreateSubKey(SettingsKey); key.SetValue(StartValue, value ? 1 : 0); }
+    }
+
+    /// <summary>Versions without the sign-in task started from here.</summary>
+    static void ClearRunKey()
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+        key.DeleteValue(RunValue, throwOnMissingValue: false);
+    }
+
+    /// <summary>A wide screen with a touch point on it.</summary>
+    static Icon DrawIcon(Color colour)
+    {
+        using var bitmap = new Bitmap(32, 32);
+        using (var g = Graphics.FromImage(bitmap))
+        using (var brush = new SolidBrush(colour))
+        using (var pen = new Pen(colour, 3))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.DrawRectangle(pen, 2, 8, 27, 15);
+            g.FillEllipse(brush, 11, 11, 9, 9);
+        }
+        return Icon.FromHandle(bitmap.GetHicon());
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
+            exitWait.Unregister(null);
+            exitEvent.Dispose();
+            timer.Dispose();
+            tray.Visible = false;
+            tray.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}

@@ -24,6 +24,7 @@ jobs:
         include:
           - { language: actions, build-mode: none }
           - { language: c-cpp, build-mode: none }
+          - { language: csharp, build-mode: none }
           - { language: swift, build-mode: manual }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
