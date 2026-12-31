@@ -46,10 +46,30 @@ public class LogicTests
     [Fact]
     public void Touch_target_follows_the_monitor()
     {
-        Assert.Equal(TouchTarget.XeneonEdge, Snap(Real, Lg, Real).Target);
-        Assert.Equal(TouchTarget.OtherMonitor, Snap(Lg, Lg, Real).Target);
-        Assert.Equal(TouchTarget.OtherMonitor, Snap("", Lg, Real).Target);
-        Assert.Equal(TouchTarget.NoTouch, Snap(null, Lg, Real).Target);
+        static TouchTarget Target(Snapshot s) => s.Target(Logic.Xeneon(s, Known));
+        Assert.Equal(TouchTarget.XeneonEdge, Target(Snap(Real, Lg, Real)));
+        Assert.Equal(TouchTarget.OtherMonitor, Target(Snap(Lg, Lg, Real)));
+        Assert.Equal(TouchTarget.OtherMonitor, Target(Snap("", Lg, Real)));
+        Assert.Equal(TouchTarget.NoTouch, Target(Snap(null, Lg, Real)));
+        Assert.Equal(TouchTarget.XeneonEdge, Target(Snap(Placeholder, Lg, Placeholder)));   // overridden
+        Assert.Equal(TouchTarget.OtherMonitor, Target(Snap(Lg, Lg)));
+    }
+
+    [Fact]
+    public void A_placeholder_that_offers_the_native_resolution_is_overridden()
+    {
+        var s = Snap(Lg, Lg, Placeholder);
+        Assert.Equal(Picture.Overridden, Logic.PictureOf(s with { Monitors = [.. s.Monitors.Select(m => m with { OffersNative = true })] }, Known));
+    }
+
+    [Fact]
+    public void The_override_is_the_xeneon_edges_edid()
+    {
+        var hex = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "xeneon-edge-hdmi.hex"));
+        var blocks = Logic.EdidBlocks(hex);
+        Assert.Equal(2, blocks.Length);
+        Assert.Equal(new byte[] { 0x0E, 0x58, 0x00, 0xED }, blocks[0][8..12]);
+        Assert.Throws<FormatException>(() => Logic.EdidBlocks(hex.Trim()[..^2] + "00"));
     }
 
     [Fact]

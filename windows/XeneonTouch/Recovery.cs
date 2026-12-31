@@ -50,7 +50,17 @@ sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<
 
     void Note(string what) => Log.Write($"  {Age,5:0.0} s: {what}");
 
-    MonitorInfo? Placeholder() => Logic.FindPlaceholder(Native.TakeSnapshot(), knownConnectors());
+    /// <summary>The placeholder display. It has gone only if it stays gone for 2 s: the touch device can drop out for a moment.</summary>
+    MonitorInfo? Placeholder()
+    {
+        for (int i = 0; ; i++)
+        {
+            var s = Native.TakeSnapshot();
+            if (Logic.FindPlaceholder(s, knownConnectors()) is { } found) return found;
+            if (s.Real != null || i == 10) return null;
+            Thread.Sleep(200);
+        }
+    }
 
     /// <summary>The placeholder went away without us: either the real EDID came, or the Xeneon Edge was unplugged.</summary>
     static bool Gone()

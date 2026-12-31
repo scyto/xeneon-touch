@@ -79,6 +79,12 @@ the placeholder appeared:
 - It reports USB-C (VCP `0x60`) about 1 s after the switch. It can go back to HDMI then; the 5 s stay isn't needed.
 - The placeholder goes 10 s after the switch back to HDMI, and the real EDID comes 2 s later.
 
+Windows can also skip the wait. An EDID override (`EDID_OVERRIDE` under the placeholder's `Device Parameters`, values `0`
+and `1` holding the real EDID's two blocks) makes it offer 2560 × 720 as soon as the display connects, and the Xeneon Edge
+shows it. No reset, no blackout. Windows still treats the placeholder as another monitor (`SYN3000`), with its own
+resolution, position and touch mapping, so the app sets those. The key can only be added once Windows has seen the
+placeholder on that output.
+
 ## Touch mapping on Windows
 
 Windows turns on multi-touch by itself, but it can send touch to the wrong monitor. The choice is stored in
@@ -88,8 +94,7 @@ Windows turns on multi-touch by itself, but it can send touch to the wrong monit
 - The bridge and the direct cable are different touch devices, so each needs its own value.
 - A new value takes effect when the touch device restarts (`pnputil /restart-device`). The setting-change message
   Windows' own tool broadcasts (`TabletPCDigitizerMappingChanged`) didn't apply it.
-- With the placeholder EDID the monitor path is different, so touch goes elsewhere. It returns to the Xeneon Edge when
-  the real EDID does.
+- With the placeholder EDID the monitor path is different, so touch goes elsewhere until the value names that path.
 
 ## The multi-touch lock
 

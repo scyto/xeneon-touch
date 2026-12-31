@@ -9,12 +9,16 @@ static class Ids
     public const string Placeholder = "SYN3000";   // "Non-PnP" placeholder EDID after a power cycle
 }
 
-enum Picture { Absent, Placeholder, Real }
+/// <summary>Overridden: the placeholder, but Windows uses the real EDID in its place (see Admin), so the picture is right.</summary>
+enum Picture { Absent, Placeholder, Overridden, Real }
 
 enum TouchTarget { NoTouch, XeneonEdge, OtherMonitor }
 
-/// <summary>A monitor in the desktop. Path is its device interface path (\\?\DISPLAY#CRXED00#4&amp;...&amp;UID8259#{guid}).</summary>
-record MonitorInfo(IntPtr Handle, string Path);
+/// <summary>
+/// A monitor in the desktop. Path is its device interface path (\\?\DISPLAY#CRXED00#4&amp;...&amp;UID8259#{guid}), Device
+/// its name (\\.\DISPLAY5). OffersNative: Windows offers the Xeneon Edge's own resolution on it.
+/// </summary>
+record MonitorInfo(IntPtr Handle, string Path, string Device = "", bool OffersNative = false);
 
 /// <summary>A touch device. Path is its HID interface path; MonitorPath the monitor its touches go to ("" = none).</summary>
 record TouchDevice(string Path, string MonitorPath);
@@ -23,9 +27,10 @@ record Snapshot(IReadOnlyList<MonitorInfo> Monitors, IReadOnlyList<TouchDevice> 
 {
     public MonitorInfo? Real => Monitors.FirstOrDefault(m => Logic.PnpId(m.Path) == Ids.Display);
 
-    public TouchTarget Target =>
+    /// <summary>Where touch goes, given the monitor that is the Xeneon Edge.</summary>
+    public TouchTarget Target(MonitorInfo? xeneon) =>
         Touch.Count == 0 ? TouchTarget.NoTouch
-        : Touch.All(t => Logic.PnpId(t.MonitorPath) == Ids.Display) ? TouchTarget.XeneonEdge
+        : xeneon != null && Touch.All(t => string.Equals(t.MonitorPath, xeneon.Path, StringComparison.OrdinalIgnoreCase)) ? TouchTarget.XeneonEdge
         : TouchTarget.OtherMonitor;
 }
 
@@ -69,6 +74,20 @@ static class Logic
         return known.Count == 1 ? known[0] : found.Count == 1 ? found[0] : null;
     }
 
+    /// <summary>The monitor that is the Xeneon Edge, under its own EDID or the placeholder.</summary>
+    public static MonitorInfo? Xeneon(Snapshot s, IReadOnlyCollection<string> knownConnectors) => s.Real ?? FindPlaceholder(s, knownConnectors);
+
     public static Picture PictureOf(Snapshot s, IReadOnlyCollection<string> knownConnectors) =>
-        s.Real != null ? Picture.Real : FindPlaceholder(s, knownConnectors) != null ? Picture.Placeholder : Picture.Absent;
+        s.Real != null ? Picture.Real
+        : FindPlaceholder(s, knownConnectors) is not { } p ? Picture.Absent
+        : p.OffersNative ? Picture.Overridden : Picture.Placeholder;
+
+    /// <summary>The EDID's 128-byte blocks from a hex dump. Throws if it isn't a whole, valid EDID.</summary>
+    public static byte[][] EdidBlocks(string hex)
+    {
+        var edid = Convert.FromHexString(string.Concat(hex.Where(c => !char.IsWhiteSpace(c))));
+        var blocks = edid.Chunk(128).ToArray();
+        if (blocks.Length != edid[126] + 1 || blocks.Any(b => b.Length != 128 || b.Sum(x => x) % 256 != 0)) throw new FormatException("bad EDID");
+        return blocks;
+    }
 }

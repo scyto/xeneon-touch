@@ -5,31 +5,40 @@ The app fixes what doesn't:
 
 | Problem | What the app does |
 | --- | --- |
-| The Xeneon Edge starts as "Non-PnP" with the wrong resolution | Resets its HDMI input. It takes about 35 seconds, and the screen goes black once. |
-| Touch goes to another monitor | Tells you, and maps touch to the Xeneon Edge when you click. |
+| After losing power, the Xeneon Edge shows up as "Non-PnP" with the wrong resolution | Tells Windows to use the right screen details, so the picture is right within seconds |
+| Touch goes to another monitor | Points touch at the Xeneon Edge |
 
 ## Install
 
-1. Unzip `XeneonTouch-Windows-<version>.zip` to a folder you'll keep, and run `XeneonTouch.exe`. It isn't signed, so
-   Windows may warn you the first time.
-2. Right-click the tray icon and turn on **Start at sign-in**.
-3. If the menu says touch is on another monitor, click **Map touch to the Xeneon Edge** and accept the administrator
-   prompt.
+1. Unzip `XeneonTouch-Windows-<version>.zip` and run `XeneonTouch.exe`. It isn't signed, so Windows may warn you.
+2. Right-click the tray icon, choose **Set up**, and accept the administrator prompt.
 
-Windows remembers the mapping for each touch device. You may need to map again after moving between the direct cable and
-the bridge, or after a bridge firmware update.
+Setup copies the app to Program Files, starts it at sign-in, and lets it make both fixes without asking again.
+
+The first time the wrong resolution appears on a video output, the app resets the Xeneon Edge's HDMI input instead. That
+takes about 35 seconds and the screen goes black once. After that the fix is quick.
+
+**Update:** choose **Exit** in the tray menu, run the new version, and choose **Install**.
+**Remove:** choose **Remove** in the tray menu.
 
 ## Tray icon
 
 | Colour | Meaning |
 | --- | --- |
 | Green | The display and touch are fine |
-| Orange | Wrong EDID, or touch is on another monitor |
+| Orange | Wrong resolution, or touch is on another monitor |
 | Grey | The Xeneon Edge isn't connected |
 
 The menu shows the version and what the app sees. **Open log** opens `%LOCALAPPDATA%\XeneonTouch\log.txt`.
 
-The app runs without administrator rights. Only saving the touch mapping asks for them.
+## What setup changes in Windows
+
+| Change | Why |
+| --- | --- |
+| `C:\Program Files\XeneonTouch` | The app. Only an administrator can change it. |
+| Scheduled task `XeneonTouch` | Lets the app remap touch without a prompt. It takes no input and only acts on the Xeneon Edge. |
+| `EDID_OVERRIDE` for the placeholder display (`SYN3000`) on the Xeneon Edge's video output | The right screen details. Another monitor that shows this placeholder on the same output would get them too. |
+| Touch mapping in `HKLM\SOFTWARE\Microsoft\Wisp\Pen\Digimon` | Points touch at the Xeneon Edge. **Remove** leaves it on the real screen. |
 
 ## Build
 
