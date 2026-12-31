@@ -25,9 +25,11 @@ jobs:
       - name: Build
         run: dotnet publish windows/XeneonTouch -c Release -o windows/out
       - name: Package
+        id: package
         shell: pwsh
         run: |
           $label = (Get-Item windows/out/XeneonTouch.exe).VersionInfo.ProductVersion -replace '^v', ''
           Compress-Archive windows/out/XeneonTouch.exe, LICENSE "windows/out/XeneonTouch-Windows-$label.zip"
+          "label=$label" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: windows, path: "windows/out/XeneonTouch-Windows-*.zip" }
+        with: { name: "XeneonTouch-Windows-${{ steps.package.outputs.label }}", path: "windows/out/XeneonTouch-Windows-*.zip" }
