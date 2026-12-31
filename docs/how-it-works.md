@@ -153,6 +153,12 @@ shows it. No reset, no blackout. Windows still treats the placeholder as another
 resolution, position and touch mapping, so the app sets those. The key can only be added once Windows has seen the
 placeholder on that output.
 
+The placeholder's ID isn't unique to the Xeneon Edge, and once overridden Windows can't show what the device really sent. So the
+app takes a placeholder for the Xeneon Edge only if its touch device is connected and Windows has seen the real EDID on that
+output. On any other output it does nothing until the user chooses the reset. If a placeholder stays on an overridden output
+for a minute with no Xeneon Edge touch, the app removes the override, and adds it again when the Xeneon Edge and its touch are
+back. Not covered: another such device on that output while the Xeneon Edge's touch is connected to the same PC.
+
 ### Touch mapping on Windows
 
 Windows turns on multi-touch by itself, but it can send touch to the wrong monitor. The choice is stored in

@@ -14,6 +14,7 @@ sealed class TrayApp : ApplicationContext
     const int OffPolls = 5;                                             // it's out of the desktop for a moment while displays reconnect
     const int LayoutPolls = 10;                                         // a layout that stays this long is the user's, so save it
     const int WrongMonitorPolls = 12;                                   // touch goes elsewhere for a moment when the display reconnects
+    const int StrangerPolls = 60;                                       // a placeholder this long without touch isn't the Xeneon Edge
     static readonly TimeSpan OverrideWait = TimeSpan.FromSeconds(5);    // for an override to show; without it, reset the input
 
     readonly NotifyIcon tray;
@@ -32,7 +33,7 @@ sealed class TrayApp : ApplicationContext
     string currentLayout = "";
     string? recoveryText;        // set while a recovery runs
     bool setUp, recovering, recoveryFailed, busy;
-    int offPolls, turnOnTries, layoutPolls, wrongMonitorPolls, applyTries, modeTries;
+    int offPolls, turnOnTries, layoutPolls, wrongMonitorPolls, strangerPolls, applyTries, overrideTries, modeTries;
     DateTime nextApply;
     Action? balloonClick;
 
@@ -82,8 +83,8 @@ sealed class TrayApp : ApplicationContext
 
         var state = $"picture {picture}, touch {target}";
         if (state != lastState) Log.Write(lastState = state);
-        if (xeneon != null && xeneon.Path != xeneonPath) { xeneonPath = xeneon.Path; placedSet = ""; applyTries = modeTries = 0; }
-        if (picture is Picture.Absent or Picture.Off) { xeneonPath = ""; recoveryFailed = false; }
+        if (xeneon != null && xeneon.Path != xeneonPath) { xeneonPath = xeneon.Path; placedSet = ""; applyTries = overrideTries = modeTries = 0; }
+        if (picture is Picture.Absent or Picture.Off or Picture.Unsure) { xeneonPath = ""; recoveryFailed = false; }
 
         switch (picture)
         {
@@ -98,10 +99,20 @@ sealed class TrayApp : ApplicationContext
                 KeepLayout(xeneon!);
                 break;
             case Picture.Placeholder when !recovering && !recoveryFailed && !OverrideComing(xeneon!):
-                if (setUp && !Admin.HasOverride(Logic.Connector(xeneon!.Path))) StartApply();   // for next time
                 Recover();
                 break;
         }
+
+        // For the next time the placeholder shows on this output.
+        if (xeneon != null && target != TouchTarget.NoTouch && setUp && overrideTries < 3 && DateTime.UtcNow >= nextApply && Admin.LacksOverride(Logic.Connector(xeneon.Path)))
+        {
+            overrideTries++;
+            StartApply();
+        }
+
+        // Another device is on an output that has the override: the task removes it.
+        strangerPolls = setUp && Logic.Strangers(s).Any(m => Admin.HasOverride(Logic.Connector(m.Path))) ? strangerPolls + 1 : 0;
+        if (strangerPolls == StrangerPolls) StartApply();
 
         offPolls = picture == Picture.Off && !recovering ? offPolls + 1 : 0;
         if (picture is not Picture.Off) turnOnTries = 0;
@@ -175,6 +186,7 @@ sealed class TrayApp : ApplicationContext
             Picture.Overridden => "Display: connected (wrong EDID corrected)",
             Picture.Off => "Display: connected, but Windows isn't using it",
             Picture.Placeholder => "Display: wrong EDID. Replug its HDMI cable.",
+            Picture.Unsure => "Display: may be the Xeneon Edge with a wrong EDID. Replug its HDMI cable, or reset it below.",
             _ => "Display: not connected",
         };
         touchLine.Text = target switch
@@ -189,10 +201,10 @@ sealed class TrayApp : ApplicationContext
         removeItem.Visible = setUp;
         setupItem.Enabled = removeItem.Enabled = !busy && !recovering;
         mapItem.Enabled = good && target == TouchTarget.OtherMonitor && !busy;
-        recoverItem.Enabled = picture is Picture.Placeholder or Picture.Overridden && !recovering;
+        recoverItem.Enabled = picture is Picture.Placeholder or Picture.Overridden or Picture.Unsure && !recovering;
         exitItem.Enabled = !recovering;   // stopping a recovery halfway could leave the Xeneon Edge on its USB-C input
 
-        bool bad = recovering || picture is Picture.Placeholder or Picture.Off || (good && target == TouchTarget.OtherMonitor);
+        bool bad = recovering || picture is Picture.Placeholder or Picture.Off or Picture.Unsure || (good && target == TouchTarget.OtherMonitor);
         tray.Icon = bad ? attention : good ? ok : off;
         var tip = $"Xeneon Touch\n{pictureLine.Text}\n{touchLine.Text}";
         tray.Text = tip.Length > 127 ? tip[..127] : tip;
@@ -202,7 +214,10 @@ sealed class TrayApp : ApplicationContext
     {
         if (recovering) return;
         recovering = true;
-        var recovery = new Recovery(Admin.KnownConnectors, text => ui.Post(_ => { if (recovering) { recoveryText = text; Show(); } }, null));
+        // The user chose this for a display the app wasn't sure of (it never starts it by itself).
+        var known = Admin.KnownConnectors();
+        string[] chosen = Logic.FindUnsure(Native.TakeSnapshot(), known) is { } unsure ? [Logic.Connector(unsure.Path)] : [];
+        var recovery = new Recovery(() => [.. Admin.KnownConnectors(), .. chosen], text => ui.Post(_ => { if (recovering) { recoveryText = text; Show(); } }, null));
         bool fixedIt = false;
         try { fixedIt = await Task.Run(recovery.Run); }
         catch (Exception e) { Log.Write("recovery: " + e); }
@@ -210,7 +225,7 @@ sealed class TrayApp : ApplicationContext
         recoveryText = null;
         recoveryFailed = !fixedIt;
         if (fixedIt) Balloon("Xeneon Edge display fixed", "It started with the wrong EDID. The right one is back.");
-        else if (Logic.PictureOf(Native.TakeSnapshot(), Admin.KnownConnectors()) == Picture.Placeholder)
+        else if (Logic.PictureOf(Native.TakeSnapshot(), Admin.KnownConnectors()) is Picture.Placeholder or Picture.Unsure)
             Balloon("Xeneon Edge has the wrong EDID", "Resetting its HDMI input didn't work. Replug its HDMI cable.");
         Poll();
     }

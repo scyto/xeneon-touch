@@ -61,6 +61,13 @@ static class Admin
         return key != null;
     }
 
+    /// <summary>The placeholder has been seen on this output, and has no override there.</summary>
+    public static bool LacksOverride(string connector)
+    {
+        using var key = Registry.LocalMachine.OpenSubKey(Path.GetDirectoryName(OverrideKey(connector))!);
+        return key != null && !HasOverride(connector);
+    }
+
     // ---- As administrator
 
     public static int Execute(string command)
@@ -69,7 +76,7 @@ static class Admin
         {
             switch (command)
             {
-                case Apply: DoApply(); break;
+                case Apply: RemoveFromStrangers(); DoApply(); break;
                 case Setup: DoSetup(); break;
                 case Remove: DoRemove(); break;
             }
@@ -82,15 +89,32 @@ static class Admin
         }
     }
 
-    /// <summary>Points touch at the Xeneon Edge, and if the placeholder is up without an override, adds one for next time.</summary>
+    /// <summary>Points touch at the Xeneon Edge, and adds the override to its output if it has none.</summary>
     static void DoApply()
     {
         var known = KnownConnectors();
         var s = Native.TakeSnapshot();
         if (Logic.Xeneon(s, known) is not { } xeneon) return;
-        if (Logic.PnpId(xeneon.Path) == Ids.Placeholder && !HasOverride(Logic.Connector(xeneon.Path))) AddOverride(Logic.Connector(xeneon.Path));
+        if (s.Touch.Count > 0 && LacksOverride(Logic.Connector(xeneon.Path))) AddOverride(Logic.Connector(xeneon.Path));
         // Not while the placeholder still needs a recovery: the screen is about to change, and that watches the touch device.
         if (Logic.PictureOf(s, known) != Picture.Placeholder && s.Target(xeneon) == TouchTarget.OtherMonitor) MapTouch(s, xeneon);
+    }
+
+    /// <summary>
+    /// Removes the override from outputs where a placeholder is up with no Xeneon Edge touch connected: it is another device.
+    /// The app waits a minute before it asks for this. The touch device can drop out for a moment, so make sure here too.
+    /// </summary>
+    static void RemoveFromStrangers()
+    {
+        List<string> found = [];
+        for (int i = 0; i < 20; i++)
+        {
+            var now = Logic.Strangers(Native.TakeSnapshot()).Select(m => Logic.Connector(m.Path)).Where(HasOverride);
+            found = i == 0 ? [.. now] : [.. now.Intersect(found, StringComparer.OrdinalIgnoreCase)];
+            if (found.Count == 0) return;
+            Thread.Sleep(500);
+        }
+        RemoveOverrides(found);
     }
 
     static void DoSetup()
@@ -135,15 +159,16 @@ static class Admin
     }
 
     /// <summary>
-    /// Removes the override from every output that has ours. Not only from KnownConnectors: setup may have added one on a PC
-    /// that has seen just the placeholder.
+    /// Removes the override from these outputs, or from every output, where it is ours. Not only from KnownConnectors: older
+    /// versions could add one elsewhere.
     /// </summary>
-    static void RemoveOverrides()
+    static void RemoveOverrides(IReadOnlyCollection<string>? only = null)
     {
         var ours = OverrideBlocks();
         using var outputs = Registry.LocalMachine.OpenSubKey(DisplayKey + Ids.Placeholder);
         foreach (var connector in outputs?.GetSubKeyNames() ?? [])
         {
+            if (only != null && !only.Contains(connector, StringComparer.OrdinalIgnoreCase)) continue;
             using (var key = Registry.LocalMachine.OpenSubKey(OverrideKey(connector)))
                 if (key?.GetValue("0") is not byte[] first || !first.AsSpan().SequenceEqual(ours[0])) continue;
             Registry.LocalMachine.DeleteSubKeyTree(OverrideKey(connector));

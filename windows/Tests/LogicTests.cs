@@ -80,10 +80,29 @@ public class LogicTests
     }
 
     [Fact]
-    public void A_single_placeholder_on_a_new_output_counts_but_several_do_not()
+    public void A_placeholder_on_a_new_output_waits_for_the_user()
     {
-        Assert.Equal(Placeholder, Logic.FindPlaceholder(Snap(Lg, Lg, Placeholder), [])?.Path);
-        Assert.Null(Logic.FindPlaceholder(Snap(Lg, OtherPlaceholder, Placeholder), []));
+        var s = Snap(Lg, Lg, OtherPlaceholder);
+        Assert.Null(Logic.Xeneon(s, Known));
+        Assert.Null(Logic.Xeneon(s, []));
+        Assert.Equal(Picture.Unsure, Logic.PictureOf(s, Known));
+        Assert.Equal(OtherPlaceholder, Logic.FindUnsure(s, Known)?.Path);
+        Assert.Equal(OtherPlaceholder, Logic.FindPlaceholder(s, [.. Known, Logic.Connector(OtherPlaceholder)])?.Path);   // the user chose it
+
+        Assert.Null(Logic.FindUnsure(Snap(Lg, OtherPlaceholder, Placeholder), []));       // several: don't guess
+        Assert.Null(Logic.FindUnsure(Snap(Lg, Lg, Placeholder), Known));                  // known: no need to ask
+        Assert.Equal(Picture.Absent, Logic.PictureOf(Snap(null, Lg, OtherPlaceholder), Known));   // no Xeneon Edge touch
+        Assert.Equal(Picture.Real, Logic.PictureOf(Snap(Real, Real, OtherPlaceholder), Known));
+    }
+
+    [Fact]
+    public void A_placeholder_without_xeneon_touch_is_another_device()
+    {
+        Assert.Equal([Placeholder], Logic.Strangers(Snap(null, Lg, Placeholder)).Select(m => m.Path));
+        Assert.Empty(Logic.Strangers(Snap(Lg, Lg, Placeholder)));
+        Assert.Empty(Logic.Strangers(Snap(null, Lg, Real)));
+        var off = Snap(null, Lg) with { Unused = [new(0, Placeholder)] };
+        Assert.Equal(Picture.Absent, Logic.PictureOf(off, Known));   // and is never turned on
     }
 
     [Fact]
