@@ -19,7 +19,8 @@ without it, but a PC works with it connected too. Why this is needed:
 1. Hold **BOOT** and plug the board's USB-C into the Mac. A drive named `RP2350` appears.
 2. Copy `xeneon_bridge.uf2` from the [latest release](https://github.com/scyto/xeneon-touch/releases) onto it. The board restarts with the firmware.
 
-To update later, use **Update** in the app's Settings (it installs over PICOBOOT, so no drive appears). Without the app:
+To update later, use **Update** in the Mac app's Settings (it installs over PICOBOOT, so no drive appears), or **Update the
+bridge's firmware** in the Windows app's tray menu (it copies the file onto the drive). Without the app:
 
 1. Find the bridge's serial port: `ls /dev/cu.usbmodem*` (unplug the bridge and compare if there are several).
 2. Send `BOOT` to it. Touch pauses. Within 15 s, hold five fingers still on the Xeneon Edge for 3 s. The board restarts as `RP2350`.
@@ -29,7 +30,7 @@ To update later, use **Update** in the app's Settings (it installs over PICOBOOT
 printf 'BOOT\n' > /dev/cu.usbmodemXXXX
 ```
 
-Any program on the Mac can write to the serial port, so `BOOT` alone only arms the update. The bridge counts the fingers from the touch controller's own reports, which nothing on the Mac can produce. Touch pauses while armed, so an update you didn't start is obvious. Only do the hold for an update you started yourself, from Xeneon Touch's Settings or with the command above: another program could show its own prompt asking for it.
+Any program on the Mac can write to the serial port, so `BOOT` alone only arms the update. The bridge counts the fingers from the touch controller's own reports, which nothing on the Mac can produce. Touch pauses while armed, so an update you didn't start is obvious. Only do the hold for an update you started yourself, from Xeneon Touch or with the command above: another program could show its own prompt asking for it.
 
 ## Log
 
@@ -48,7 +49,7 @@ status: digitizer up, ... 0x0D 1872, other 0, fwd 1872, drop 0, failed 0, ghost-
 | `ghost-lifts` | Times the board lifted fingers after the controller went silent mid-touch |
 | `mouse` / `re-switch` | Controller fell back to mouse mode / times the board switched it back |
 
-The app's Update button sends `UPDATE` instead: the same hold, but the bootloader shows no drive and the app installs over its PICOBOOT interface.
+The Mac app's Update button sends `UPDATE` instead: the same hold, but the bootloader shows no drive and the app installs over its PICOBOOT interface.
 
 Send `MODE` (a line, like `BOOT`) to resend the multi-touch switch by hand.
 

@@ -22,7 +22,7 @@ sealed class TrayApp : ApplicationContext
     readonly NotifyIcon tray;
     readonly System.Windows.Forms.Timer timer = new() { Interval = PollMs };
     readonly ToolStripMenuItem pictureLine = new() { Enabled = false }, touchLine = new() { Enabled = false };
-    readonly ToolStripMenuItem turnOnItem, setupItem, removeItem, mapItem, recoverItem, alwaysOnItem, correctEdidItem, autoRotateItem, startItem, exitItem;
+    readonly ToolStripMenuItem bridgeItem, turnOnItem, setupItem, removeItem, mapItem, recoverItem, alwaysOnItem, correctEdidItem, autoRotateItem, startItem, exitItem;
     readonly Icon ok = DrawIcon(Color.FromArgb(0x3D, 0xB8, 0x6A)), attention = DrawIcon(Color.Orange), off = DrawIcon(Color.Gray);
     readonly SynchronizationContext ui;
     readonly EventWaitHandle exitEvent = new(false, EventResetMode.AutoReset, ExitEvent);
@@ -39,6 +39,8 @@ sealed class TrayApp : ApplicationContext
     DateTime nextApply;
     Action? balloonClick;
     PictureWindow? pictureWindow;
+    TouchTest? touchTest;
+    bool bridgeUpdating;
     ControlConnection? controls;   // open while the picture window or auto rotation needs it
     int? position, turnedTo;       // how the Xeneon Edge stands, and the position the picture was last turned to
     int positionPolls;
@@ -48,6 +50,7 @@ sealed class TrayApp : ApplicationContext
     {
         ui = new WindowsFormsSynchronizationContext();
         SynchronizationContext.SetSynchronizationContext(ui);   // the first Poll runs before the message loop does
+        bridgeItem = new("", null, (_, _) => UpdateBridge());
         turnOnItem = new("Turn on the Xeneon Edge", null, (_, _) => TurnOn());
         setupItem = new("Set up (asks for an administrator)", null, (_, _) => SetUp());
         removeItem = new("Remove", null, (_, _) => Remove());
@@ -67,7 +70,8 @@ sealed class TrayApp : ApplicationContext
         var menu = new ContextMenuStrip();
         menu.Items.AddRange([
             new ToolStripMenuItem($"Xeneon Touch {Log.Version}") { Enabled = false }, pictureLine, touchLine,
-            new ToolStripSeparator(), new ToolStripMenuItem("Picture…", null, (_, _) => ShowPicture()), turnOnItem, setupItem, mapItem, recoverItem,
+            new ToolStripSeparator(), new ToolStripMenuItem("Picture…", null, (_, _) => ShowPicture()),
+            new ToolStripMenuItem("Test touch…", null, (_, _) => TestTouch()), bridgeItem, turnOnItem, setupItem, mapItem, recoverItem,
             new ToolStripSeparator(), alwaysOnItem, correctEdidItem, autoRotateItem, startItem,
             new ToolStripMenuItem("Open log", null, (_, _) => Process.Start(new ProcessStartInfo(Log.File) { UseShellExecute = true })),
             removeItem, exitItem]);
@@ -80,7 +84,7 @@ sealed class TrayApp : ApplicationContext
         setUp = Admin.IsSetUp();
         if (setUp) ClearRunKey();
         SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
-        exitWait = ThreadPool.RegisterWaitForSingleObject(exitEvent, (_, _) => ui.Post(_ => { if (!recovering && !busy) ExitThread(); }, null), null, Timeout.Infinite, false);
+        exitWait = ThreadPool.RegisterWaitForSingleObject(exitEvent, (_, _) => ui.Post(_ => { if (!recovering && !busy && !bridgeUpdating) ExitThread(); }, null), null, Timeout.Infinite, false);
         timer.Tick += (_, _) => Poll();
         timer.Start();
         Poll();
@@ -280,12 +284,51 @@ sealed class TrayApp : ApplicationContext
         setupItem.Enabled = removeItem.Enabled = !busy && !recovering;
         mapItem.Enabled = good && target == TouchTarget.OtherMonitor && !busy;
         recoverItem.Enabled = picture is Picture.Placeholder or Picture.Overridden or Picture.Unsure && !recovering;
-        exitItem.Enabled = !recovering;   // stopping a recovery halfway could leave the Xeneon Edge on its USB-C input
+        var bridge = Bridge.Version;
+        bridgeItem.Visible = Logic.BridgeUpdateAvailable(bridge, Bridge.BundledVersion) || bridgeUpdating;
+        bridgeItem.Enabled = !bridgeUpdating && !recovering;
+        bridgeItem.Text = $"Update the bridge's firmware to {Bridge.BundledVersion}…";
+        exitItem.Enabled = !recovering && !bridgeUpdating;   // stopping a recovery halfway could leave the Xeneon Edge on its USB-C input
 
         bool bad = recovering || picture is Picture.Placeholder or Picture.Off or Picture.Unsure || (good && target == TouchTarget.OtherMonitor);
         tray.Icon = bad ? attention : good ? ok : off;
         var tip = $"Xeneon Touch\n{pictureLine.Text}\n{touchLine.Text}";
         tray.Text = tip.Length > 127 ? tip[..127] : tip;
+    }
+
+    /// <summary>The Xeneon Edge's place on the desktop, or the main display's if Windows isn't using it.</summary>
+    static (Rectangle Bounds, int Orientation) XeneonScreen()
+    {
+        var xeneon = Logic.Xeneon(Native.TakeSnapshot(), Admin.KnownConnectors());
+        var screen = Screen.AllScreens.FirstOrDefault(s => s.DeviceName == xeneon?.Device);
+        return screen == null ? (Screen.PrimaryScreen!.Bounds, 0) : (screen.Bounds, Native.Orientation(xeneon!));
+    }
+
+    void TestTouch()
+    {
+        if (touchTest == null)
+        {
+            var (bounds, orientation) = XeneonScreen();
+            touchTest = new(bounds, orientation);
+            touchTest.FormClosed += (_, _) => touchTest = null;
+            touchTest.Show();
+        }
+        touchTest.Activate();
+    }
+
+    async void UpdateBridge()
+    {
+        if (bridgeUpdating || MessageBox.Show("Update the bridge's firmware? Touch pauses, then the Xeneon Edge asks you to hold five fingers still on it for 3 seconds. That confirms the update in person.",
+                "Xeneon Touch", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+        bridgeUpdating = true;
+        touchTest?.Close();
+        string? problem;
+        try { problem = await new BridgeUpdate(XeneonScreen().Bounds).Run(); }
+        catch (Exception e) { Log.Write("bridge update: " + e); problem = "It didn't work. The log has the details."; }
+        bridgeUpdating = false;
+        if (problem != null) Log.Write("bridge update: " + problem);
+        Balloon(problem == null ? "Bridge updated" : "The bridge wasn't updated", problem ?? $"It now has firmware {Bridge.BundledVersion}.");
+        Poll();
     }
 
     async void Recover(bool asked)
@@ -421,6 +464,7 @@ sealed class TrayApp : ApplicationContext
             exitEvent.Dispose();
             timer.Dispose();
             pictureWindow?.Dispose();
+            touchTest?.Dispose();
             controls?.Dispose();
             tray.Visible = false;
             tray.Dispose();

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace XeneonTouch;
 
@@ -75,6 +76,28 @@ static class Native
             && type == DEVPROP_TYPE_FILETIME ? DateTime.FromFileTimeUtc(time) : null;
     }
 
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    static extern int CM_Get_Device_Interface_List_SizeW(out uint length, in Guid guid, string? device, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    static extern int CM_Get_Device_Interface_ListW(in Guid guid, string? device, [Out] char[] list, uint length, uint flags);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+    /// <summary>The paths of the connected devices that have this interface.</summary>
+    public static string[] InterfacePaths(Guid type)
+    {
+        if (CM_Get_Device_Interface_List_SizeW(out uint length, type, null, 0) != 0) return [];
+        var list = new char[length];
+        return CM_Get_Device_Interface_ListW(type, null, list, length, 0) == 0 ? new string(list).Split('\0', StringSplitOptions.RemoveEmptyEntries) : [];
+    }
+
+    /// <summary>Opens a device for asynchronous use, shared with other programs. Not readWrite: only to ask what it is.</summary>
+    public static SafeFileHandle OpenDevice(string path, bool readWrite)
+    {
+        const uint GENERIC_READ_WRITE = 0xC0000000, SHARE_READ_WRITE = 3, OPEN_EXISTING = 3, FILE_FLAG_OVERLAPPED = 0x40000000;
+        return CreateFileW(path, readWrite ? GENERIC_READ_WRITE : 0, SHARE_READ_WRITE, IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, IntPtr.Zero);
+    }
+
     const uint RIDI_DEVICENAME = 0x20000007;
     const uint EDD_GET_DEVICE_INTERFACE_NAME = 1;
 
@@ -145,6 +168,9 @@ static class Native
     }
 
     public static Point? Position(MonitorInfo monitor) => Mode(monitor.Device, ENUM_CURRENT_SETTINGS) is { } m ? new(m.X, m.Y) : null;
+
+    /// <summary>How Windows turns the picture: 0 to 3 quarter turns.</summary>
+    public static int Orientation(MonitorInfo monitor) => (int)(Mode(monitor.Device, ENUM_CURRENT_SETTINGS)?.Orientation ?? 0);
 
     public static bool IsNative(MonitorInfo monitor) =>
         Mode(monitor.Device, ENUM_CURRENT_SETTINGS) is { Orientation: 0 or 2, Width: NativeWidth, Height: NativeHeight }

@@ -33,6 +33,38 @@ public class LogicTests
         Assert.Equal(Ids.Placeholder, Pnp("PLACEHOLDER"));
     }
 
+    [Theory]
+    [InlineData("v0.2.9", "v0.2.10", true)]
+    [InlineData("V0.2.10", "v0.2.10", false)]
+    [InlineData("v0.2.10", "v0.2.9", false)]
+    [InlineData("DEV-0A9E3B2", "dev-0a9e3b2", false)]
+    [InlineData("dev-0a9e3b2", "dev-1111111", true)]
+    [InlineData("v0.2.10", "dev-1111111", true)]
+    [InlineData(null, "v0.2.10", false)]
+    [InlineData("v0.2.10", null, false)]
+    public void Bridge_update_is_offered(string? installed, string? bundled, bool offered) =>
+        Assert.Equal(offered, Logic.BridgeUpdateAvailable(installed, bundled));
+
+    [Fact]
+    public void Bridge_version_is_its_serial_number() =>
+        Assert.Equal("dev-0a9e3b2", Logic.BridgeVersion(@"\\?\USB#VID_1209&PID_5854#DEV-0A9E3B2#{a5dcbf10-6530-11d2-901f-00c04fb951ed}"));
+
+    [Fact]
+    public void Fingers_come_from_the_touch_report()
+    {
+        var r = new byte[54];
+        r[0] = 0x0D;
+        (r[1], r[2], r[3], r[4], r[5]) = (0x31, 0xFF, 0x3F, 0x7F, 0x25);   // contact 3, down, right edge and bottom edge
+        (r[6], r[53]) = (0x50, 2);                                         // contact 5, lifted
+        var finger = Assert.Single(TouchReport.Fingers(r)!);
+        Assert.Equal((3, new System.Drawing.PointF(1, 1)), (finger.Key, finger.Value));
+        Assert.Null(TouchReport.Fingers(new byte[54]));
+        Assert.Null(TouchReport.Fingers([0x0D, 1]));
+        Assert.Equal(new System.Drawing.PointF(1, 0), TouchReport.Turned(new(0, 0), 1));   // left end up: the panel's top left is top right
+        Assert.Equal(new System.Drawing.PointF(1, 1), TouchReport.Turned(new(0, 0), 2));
+        Assert.Equal(new System.Drawing.PointF(0, 1), TouchReport.Turned(new(0, 0), 3));
+    }
+
     [Fact]
     public void Instance_id_comes_from_the_interface_path() =>
         Assert.Equal(@"HID\VID_1209&PID_5854&MI_00&Col01\8&37a156f3&0&0000", Logic.InstanceId(Touch));

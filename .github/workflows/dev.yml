@@ -34,18 +34,19 @@ jobs:
           { scripts/changed.sh "$(built dev-build)" | grep ^mac=
             scripts/changed.sh "$(built dev-build-windows)" | grep ^windows=; } | tee -a "$GITHUB_OUTPUT"
 
-  firmware:
+  firmware:   # both apps contain it
     needs: changes
-    if: needs.changes.outputs.mac == 'true'
+    if: needs.changes.outputs.mac == 'true' || needs.changes.outputs.windows == 'true'
     uses: ./.github/workflows/firmware.yml
 
   windows:
-    needs: changes
+    needs: [changes, firmware]
     if: needs.changes.outputs.windows == 'true'
     uses: ./.github/workflows/windows.yml
 
   app:
-    needs: firmware
+    needs: [changes, firmware]
+    if: needs.changes.outputs.mac == 'true'
     runs-on: [self-hosted, macOS]
     env: { XT_LOCAL_SIGNING: "1" }
     steps:

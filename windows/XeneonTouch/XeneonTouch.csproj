@@ -26,6 +26,9 @@
 
   <ItemGroup>
     <EmbeddedResource Include="../../docs/edid/xeneon-edge-hdmi.hex" LogicalName="edid.hex" />
+    <!-- CI puts the firmware built from this commit in build/firmware; the app offers it as a bridge update. -->
+    <EmbeddedResource Include="../../build/firmware/xeneon_bridge.uf2" LogicalName="bridge.uf2" Condition="Exists('../../build/firmware/xeneon_bridge.uf2')" />
+    <EmbeddedResource Include="../../build/firmware/xeneon_bridge.version" LogicalName="bridge.version" Condition="Exists('../../build/firmware/xeneon_bridge.version')" />
   </ItemGroup>
 
   <!-- The same version label as scripts/version.sh: the v* tag on a tagged commit, otherwise dev-<sha>[-dirty] -->

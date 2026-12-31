@@ -15,13 +15,13 @@ jobs:
   changes:
     uses: ./.github/workflows/changes.yml
 
-  firmware:
+  firmware:   # both apps contain it
     needs: changes
-    if: needs.changes.outputs.mac == 'true'
+    if: needs.changes.outputs.mac == 'true' || needs.changes.outputs.windows == 'true'
     uses: ./.github/workflows/firmware.yml
 
   windows:
-    needs: changes
+    needs: [changes, firmware]
     if: needs.changes.outputs.windows == 'true'
     uses: ./.github/workflows/windows.yml
 

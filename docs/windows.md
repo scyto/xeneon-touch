@@ -55,7 +55,17 @@ Tick **Auto rotation** (off by default) to turn the picture when you turn the Xe
 Edge is on its own USB cable, the app leaves that to iCUE.
 
 Both work over the Xeneon Edge's USB cable or through the bridge. iCUE's own settings don't work through the bridge. A bridge
-with older firmware needs an [update](../bridge/README.md#flash) first.
+with older firmware needs an update first.
+
+## Updating the bridge
+
+When the app has newer firmware for the Pico bridge, the tray menu shows **Update the bridge's firmware**. Choose it, then hold
+five fingers still on the Xeneon Edge for 3 seconds when it asks. A drive named `RP2350` may open for a moment.
+
+## Testing touch
+
+Choose **Test touch…** in the tray menu. Rings show the fingers the touch controller reports, and crosshairs show where Windows
+puts them. If they don't line up, touch is mapped to another monitor. Press Esc or Close to exit.
 
 ## Tray icon
 
