@@ -2,6 +2,7 @@ name: CodeQL
 
 # Advanced setup (default setup can't build Swift). Swift is built on a GitHub macOS runner, unsigned, the same way as
 # the CI compile check; C/C++ (driver, bridge firmware) and the workflows are scanned without building.
+# A pull request scans only the languages of the apps it changes; main and the weekly run scan all of them.
 on:
   push:
     branches: [main]   # PRs into dev and main are scanned on pull_request; no second scan of the same commits
@@ -15,17 +16,36 @@ permissions:
   security-events: write
 
 jobs:
+  changes:
+    uses: ./.github/workflows/changes.yml
+    with: { all: "${{ github.event_name != 'pull_request' }}" }
+
+  languages:
+    name: Languages to scan
+    needs: changes
+    runs-on: ubuntu-latest
+    outputs: { include: "${{ steps.pick.outputs.include }}" }
+    steps:
+      - id: pick
+        env:
+          MAC: ${{ needs.changes.outputs.mac }}
+          WINDOWS: ${{ needs.changes.outputs.windows }}
+        run: |
+          include='{"language":"actions","build-mode":"none"}'
+          if [ "$MAC" = true ]; then
+            include+=',{"language":"c-cpp","build-mode":"none"},{"language":"swift","build-mode":"manual"}'
+          fi
+          if [ "$WINDOWS" = true ]; then include+=',{"language":"csharp","build-mode":"none"}'; fi
+          echo "include=[$include]" | tee -a "$GITHUB_OUTPUT"
+
   analyze:
+    needs: languages
     name: Analyze (${{ matrix.language }})
     runs-on: ${{ matrix.language == 'swift' && 'macos-latest' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { language: actions, build-mode: none }
-          - { language: c-cpp, build-mode: none }
-          - { language: csharp, build-mode: none }
-          - { language: swift, build-mode: manual }
+        include: ${{ fromJSON(needs.languages.outputs.include) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Xcode setup (Swift)

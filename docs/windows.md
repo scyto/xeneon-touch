@@ -4,8 +4,8 @@ A tray app for the Corsair Xeneon Edge on Windows 11. Multi-touch works on Windo
 The app fixes what doesn't. On a Mac? See [Xeneon Touch for Mac](mac.md).
 
 > **In testing.** There is no public release yet, and builds aren't signed. Tested with HDMI and touch over the Pico
-> bridge or the Xeneon Edge's own USB cable, and with USB-C alone. Not tested yet: restarting the PC, a long sleep, and more
-> than one Xeneon Edge.
+> bridge or the Xeneon Edge's own USB cable, and with USB-C alone. Not tested yet: a long sleep, and more than
+> one Xeneon Edge.
 
 | Problem | What the app does |
 | --- | --- |

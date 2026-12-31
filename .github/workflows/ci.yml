@@ -12,14 +12,23 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    uses: ./.github/workflows/changes.yml
+
   firmware:
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
     uses: ./.github/workflows/firmware.yml
 
   windows:
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
     uses: ./.github/workflows/windows.yml
 
   macos:
     name: App and driver (unsigned compile check)
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
