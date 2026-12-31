@@ -184,10 +184,11 @@ sealed class TrayApp : ApplicationContext
 
     async void Remove()
     {
-        if (MessageBox.Show("Remove Xeneon Touch's changes from Windows? This deletes the scheduled task and the EDID override, and the app at the next restart.",
+        if (MessageBox.Show("Remove Xeneon Touch's changes from Windows? This deletes the scheduled task, the EDID override and the installed app.",
                 "Xeneon Touch", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
-        if (!await Elevated(Admin.Remove, "Xeneon Touch is removed", "Its files go at the next restart.")) return;
+        if (!await Elevated(Admin.Remove, "Xeneon Touch is removed", "Its changes to Windows are undone.")) return;
         SetStart(false);
+        Registry.CurrentUser.DeleteSubKeyTree(SettingsKey, throwOnMissingSubKey: false);
         ExitThread();
     }
 

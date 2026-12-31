@@ -19,7 +19,7 @@ static class Admin
     const string DisplayKey = @"SYSTEM\CurrentControlSet\Enum\DISPLAY\";
     const string DigimonKey = @"SOFTWARE\Microsoft\Wisp\Pen\Digimon";
 
-    static readonly string InstallFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "XeneonTouch");
+    static readonly string InstallFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Xeneon Touch");
     public static readonly string InstalledExe = Path.Combine(InstallFolder, "XeneonTouch.exe");
 
     // ---- Called by the app
@@ -116,7 +116,20 @@ static class Admin
                 if (key!.GetValue(name) is string path && Logic.IsXeneonTouch(name[(name.IndexOf('-') + 1)..]) && Logic.PnpId(path) == Ids.Placeholder)
                     key.SetValue(name, path.Replace(Ids.Placeholder, Ids.Display, StringComparison.OrdinalIgnoreCase));
 
-        if (File.Exists(InstalledExe)) { Native.DeleteAtRestart(InstalledExe); Native.DeleteAtRestart(InstallFolder); }
+        if (Directory.Exists(InstallFolder)) DeleteInstallFolder();
+    }
+
+    /// <summary>
+    /// Deletes the installed copy once it has stopped (it may be what's running now): a hidden command prompt tries
+    /// for a minute. Not at the next restart, which would also delete a copy installed again before then.
+    /// </summary>
+    static void DeleteInstallFolder()
+    {
+        var attempts = $"for /l %i in (1,1,60) do @(if not exist \"{InstallFolder}\" exit) & rmdir /s /q \"{InstallFolder}\" 2>nul & ping -n 2 127.0.0.1 >nul";
+        Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), $"/d /c {attempts}")
+        {
+            CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Environment.SystemDirectory,
+        })?.Dispose();
     }
 
     static string OverrideKey(string connector) => $@"{DisplayKey}{Ids.Placeholder}\{connector}\Device Parameters\EDID_OVERRIDE";

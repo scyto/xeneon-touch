@@ -61,11 +61,6 @@ static class Native
 
     [StructLayout(LayoutKind.Sequential)] struct DEVPROPKEY { public Guid Category; public uint Id; }
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool MoveFileExW(string from, string? to, uint flags);
-
-    /// <summary>Deletes a file or empty folder at the next restart (it may be in use now). Administrator only.</summary>
-    public static bool DeleteAtRestart(string path) => MoveFileExW(path, null, 4);
-
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] static extern int CM_Locate_DevNodeW(out uint node, string instanceId, uint flags);
     [DllImport("cfgmgr32.dll")] static extern int CM_Get_DevNode_PropertyW(uint node, in DEVPROPKEY key, out uint type, out long value, ref uint size, uint flags);
 
