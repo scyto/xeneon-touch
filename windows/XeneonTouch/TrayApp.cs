@@ -317,7 +317,7 @@ sealed class TrayApp : ApplicationContext
 
     async void UpdateBridge()
     {
-        if (bridgeUpdating || MessageBox.Show("Update the bridge's firmware? Touch pauses, then the Xeneon Edge asks you to hold five fingers still on it for 3 seconds. That confirms the update in person.",
+        if (bridgeUpdating || MessageBox.Show($"Update the bridge's firmware? Touch pauses, then the Xeneon Edge asks you to hold {Bridge.Fingers} fingers still on it for 3 seconds. That confirms the update in person.",
                 "Xeneon Touch", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
         bridgeUpdating = true;
         touchTest?.Close();

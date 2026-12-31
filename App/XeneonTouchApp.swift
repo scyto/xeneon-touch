@@ -385,7 +385,7 @@ private struct BridgeUpdateRow: View {
                 Button("Update to \(BridgeUpdater.bundledVersion ?? "")") { bridge.start() }.disabled(bridge.busy)
                 Spacer()
             }
-            Text("Touch pauses, then the Xeneon Edge asks you to hold five fingers still for 3 seconds. That confirms the update in person.")
+            Text("Touch pauses, then the Xeneon Edge asks you to hold several fingers still for 3 seconds. That confirms the update in person.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         if bridge.state != .idle { Text(bridge.state.message).font(.caption).foregroundStyle(.secondary) }

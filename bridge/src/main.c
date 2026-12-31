@@ -73,12 +73,11 @@ int bridge_printf(const char *fmt, ...)
 }
 
 // Firmware update without the BOOT button. Any program on the Mac can write to the serial port, so the BOOT command
-// only arms the update: it reboots into the UF2 bootloader once someone holds BOOT_FINGERS fingers still on the
+// only arms the update: it reboots into the UF2 bootloader once someone holds XT_UPDATE_FINGERS fingers still on the
 // Xeneon Edge for BOOT_HOLD_MS within BOOT_ARM_MS. The bridge counts fingers from the controller's own reports, which
 // nothing on the Mac can produce, so a person must be there. While armed, touch is not forwarded: the screen goes
-// dead, so an unexpected arm is obvious. (A program could still show its own "hold five fingers" prompt; the docs say
+// dead, so an unexpected arm is obvious. (A program could still show its own "hold four fingers" prompt; the docs say
 // a real update only starts from Xeneon Touch's Settings.)
-#define BOOT_FINGERS 5
 #define BOOT_HOLD_MS 3000
 #define BOOT_ARM_MS 15000
 #define BOOT_STILL_TOLERANCE 600   // raw units (of 16383 / 9599): about 90 px across, 45 px down
@@ -107,7 +106,7 @@ static void update_boot_arming(void)
         boot_hold_logs = 0;
         boot_deadline_ms = to_ms_since_boot(get_absolute_time()) + BOOT_ARM_MS;
         blog("update armed (touch paused): hold %d fingers still on the Xeneon Edge for %d s within %d s\r\n",
-             BOOT_FINGERS, BOOT_HOLD_MS / 1000, BOOT_ARM_MS / 1000);
+             XT_UPDATE_FINGERS, BOOT_HOLD_MS / 1000, BOOT_ARM_MS / 1000);
     }
     if (boot_deadline_ms && !boot_armed()) {
         boot_deadline_ms = 0;
@@ -119,7 +118,7 @@ static void update_boot_arming(void)
 static void check_boot_confirmation(const uint8_t *r, uint8_t len)
 {
     if (!boot_armed()) { boot_holding = false; return; }
-    if (report_tip_count(r, len) < BOOT_FINGERS) { boot_holding = false; return; }
+    if (report_tip_count(r, len) < XT_UPDATE_FINGERS) { boot_holding = false; return; }
     if (boot_holding && !report_fingers_still(boot_hold_report, r, len, BOOT_STILL_TOLERANCE)) {
         boot_holding = false;
         if (boot_hold_logs++ < 6) blog("update hold restarted: fingers moved\r\n");

@@ -6,6 +6,7 @@ namespace XeneonTouch;
 static class Ids
 {
     public const string BridgeUsb = "VID_1209&PID_5854";
+    public const int BridgeRevision = 0x0102;      // its device version from which an update takes four fingers, not five
     public const string ControllerUsb = "VID_27C0&PID_0859";
     public const string CorsairUsb = "VID_1B1C&PID_1D0D";   // the Xeneon Edge's control device
     public const string Display = "CRXED00";       // Xeneon Edge

@@ -27,6 +27,7 @@ public class LogicTests
             return string.Concat(new[] { v >> 10, v >> 5, v }.Select(x => (char)('A' - 1 + (x & 31)))) + Get($"XT_{display}_PRODUCT").ToString("X4");
         }
         Assert.Equal(Ids.BridgeUsb, Usb("BRIDGE"));
+        Assert.Equal(Ids.BridgeRevision, Get("XT_BRIDGE_REVISION"));
         Assert.Equal(Ids.ControllerUsb, Usb("CONTROLLER"));
         Assert.Equal(Ids.CorsairUsb, Usb("CORSAIR"));
         Assert.Equal(Ids.Display, Pnp("DISPLAY"));

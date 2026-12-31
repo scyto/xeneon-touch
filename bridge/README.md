@@ -23,7 +23,7 @@ To update later, use **Update** in the Mac app's Settings (it installs over PICO
 bridge's firmware** in the Windows app's tray menu (it copies the file onto the drive). Without the app:
 
 1. Find the bridge's serial port: `ls /dev/cu.usbmodem*` (unplug the bridge and compare if there are several).
-2. Send `BOOT` to it. Touch pauses. Within 15 s, hold five fingers still on the Xeneon Edge for 3 s. The board restarts as `RP2350`.
+2. Send `BOOT` to it. Touch pauses. Within 15 s, hold four fingers still on the Xeneon Edge for 3 s (five with v0.2.10 or older). The board restarts as `RP2350`.
 3. Copy the new file onto it.
 
 ```

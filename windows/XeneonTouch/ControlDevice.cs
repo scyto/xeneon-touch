@@ -13,7 +13,6 @@ static class ControlDevice
         fixed ushort rest[27];
     }
 
-    [DllImport("hid.dll")] static extern void HidD_GetHidGuid(out Guid guid);
     [DllImport("hid.dll")] static extern bool HidD_GetPreparsedData(SafeFileHandle device, out IntPtr data);
     [DllImport("hid.dll")] static extern bool HidD_FreePreparsedData(IntPtr data);
     [DllImport("hid.dll")] static extern int HidP_GetCaps(IntPtr data, out HIDP_CAPS caps);
@@ -32,8 +31,7 @@ static class ControlDevice
     /// <summary>The connection, or null and why not, for the user.</summary>
     public static (ControlConnection? Connection, string Problem) Open()
     {
-        HidD_GetHidGuid(out var hid);
-        var paths = Native.InterfacePaths(hid);
+        var paths = Native.InterfacePaths(Native.HidInterface);
         bool On(string path, string id) => path.Contains(id, StringComparison.OrdinalIgnoreCase);
         var bridge = paths.Where(p => On(p, Ids.BridgeUsb)).ToList();
         if (paths.Where(p => On(p, Ids.CorsairUsb)).Concat(bridge).FirstOrDefault(IsControl) is not { } path)

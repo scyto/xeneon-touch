@@ -26,8 +26,26 @@ static class Bridge
     /// <summary>The connected bridge's firmware version (its USB serial number), or null without a bridge.</summary>
     public static string? Version => Find(UsbDevice) is { } path ? Logic.BridgeVersion(path) : null;
 
+    [StructLayout(LayoutKind.Sequential)] struct HIDD_ATTRIBUTES { public uint Size; public ushort Vendor, Product, Version; }
+    [DllImport("hid.dll")] static extern bool HidD_GetAttributes(SafeFileHandle device, ref HIDD_ATTRIBUTES attributes);
+
+    /// <summary>How many fingers the connected bridge asks for: its firmware counts them, and older firmware wants five.</summary>
+    public static string Fingers
+    {
+        get
+        {
+            foreach (var path in Native.InterfacePaths(Native.HidInterface).Where(p => p.Contains(Ids.BridgeUsb, StringComparison.OrdinalIgnoreCase)))
+            {
+                using var handle = Native.OpenDevice(path, readWrite: false);
+                var a = new HIDD_ATTRIBUTES { Size = (uint)Marshal.SizeOf<HIDD_ATTRIBUTES>() };
+                if (!handle.IsInvalid && HidD_GetAttributes(handle, ref a)) return a.Version >= Ids.BridgeRevision ? "four" : "five";
+            }
+            return "five";   // enough for either
+        }
+    }
+
     /// <summary>
-    /// Asks the bridge to restart in its bootloader, as a drive. It only does so once someone holds five fingers on the Xeneon
+    /// Asks the bridge to restart in its bootloader, as a drive. It only does so once someone holds four fingers on the Xeneon
     /// Edge (see bridge/README.md), so a program can't.
     /// </summary>
     public static async Task<bool> ArmUpdate()
@@ -76,7 +94,7 @@ static class Bridge
 }
 
 /// <summary>
-/// Installs the firmware in this app on the bridge: asks for the five-finger hold on the Xeneon Edge itself, copies the
+/// Installs the firmware in this app on the bridge: asks for the hold on the Xeneon Edge itself, copies the
 /// firmware, and waits for the bridge to come back with it.
 /// </summary>
 sealed class BridgeUpdate(Rectangle screen)
@@ -91,6 +109,7 @@ sealed class BridgeUpdate(Rectangle screen)
         if (Bridge.Firmware is not { } firmware || Bridge.BundledVersion is not { } version) return "This build has no bridge firmware in it.";
         // A board that's in its bootloader already isn't the bridge: never write to it.
         var others = await Task.Run(Bridge.BootloaderDrives);
+        var fingers = Bridge.Fingers;
         if (!await Bridge.ArmUpdate()) return "The bridge's serial port didn't open. Close other programs that use it, then try again.";
         Log.Write($"bridge update from {Bridge.Version} to {version}: waiting for the hold");
 
@@ -104,8 +123,8 @@ sealed class BridgeUpdate(Rectangle screen)
             if (left == null && prompt.Cancelled) return "Cancelled. Touch comes back within 15 seconds.";
             if (left == null && Bridge.Version == null) { left = DateTime.UtcNow; prompt.Say("Installing the firmware…", "Don't unplug the bridge.", canCancel: false); }
             var remaining = HoldLimit - (DateTime.UtcNow - start);
-            if (left == null && remaining < TimeSpan.FromSeconds(-1)) return "No five-finger hold seen in time. Touch is back; try again.";
-            if (left == null) prompt.Say("Hold five fingers still on this screen for 3 seconds", $"This confirms the bridge's firmware update. {Math.Max(0, (int)Math.Ceiling(remaining.TotalSeconds))} s left.", canCancel: true);
+            if (left == null && remaining < TimeSpan.FromSeconds(-1)) return "The hold wasn't seen in time. Touch is back; try again.";
+            if (left == null) prompt.Say($"Hold {fingers} fingers still on this screen for 3 seconds", $"This confirms the bridge's firmware update. {Math.Max(0, (int)Math.Ceiling(remaining.TotalSeconds))} s left.", canCancel: true);
             if (DateTime.UtcNow - left > DriveLimit) return "The bridge restarted, but its RP2350 drive didn't appear. " + ByHand;
             await Task.Delay(250);
         }

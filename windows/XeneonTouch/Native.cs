@@ -83,6 +83,8 @@ static class Native
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
 
+    public static readonly Guid HidInterface = new("4d1e55b2-f16f-11cf-88cb-001111000030");
+
     /// <summary>The paths of the connected devices that have this interface.</summary>
     public static string[] InterfacePaths(Guid type)
     {

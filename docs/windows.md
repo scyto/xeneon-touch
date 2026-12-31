@@ -60,7 +60,7 @@ with older firmware needs an update first.
 ## Updating the bridge
 
 When the app has newer firmware for the Pico bridge, the tray menu shows **Update the bridge's firmware**. Choose it, then hold
-five fingers still on the Xeneon Edge for 3 seconds when it asks. A drive named `RP2350` may open for a moment.
+four fingers still on the Xeneon Edge for 3 seconds when it asks (five with older firmware). A drive named `RP2350` may open for a moment.
 
 ## Testing touch
 
