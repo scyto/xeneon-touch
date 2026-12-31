@@ -47,8 +47,8 @@ Esc or Close to exit.
 
 ### Picture settings
 
-Click the hand icon › **Picture…** for brightness, backlight, contrast and colour. They're saved in the Xeneon Edge, like in
-iCUE. **Restore Defaults** sets iCUE's default values.
+Click the hand icon › **Picture…** for brightness, backlight, contrast and colour. **Restore Defaults** sets
+iCUE's default values.
 
 **Auto rotation** (off by default) turns the picture when you turn the Xeneon Edge.
 
