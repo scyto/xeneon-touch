@@ -33,7 +33,7 @@ static class Bridge
     public static async Task<bool> ArmUpdate()
     {
         if (Find(SerialPort) is not { } path) return false;
-        using var handle = Native.OpenDevice(path, readWrite: true);
+        using var handle = Native.OpenDevice(path, readWrite: true, shared: false);
         if (handle.IsInvalid) { Log.Write($"bridge update: can't open its serial port: error {Marshal.GetLastWin32Error()}"); return false; }
         try
         {

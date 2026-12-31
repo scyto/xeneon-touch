@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 
 namespace XeneonTouch;
 
@@ -23,16 +24,18 @@ sealed class TouchTest : Form
     static readonly Color[] Colours = [Color.Red, Color.Yellow, Color.LimeGreen, Color.DodgerBlue, Color.MediumPurple, Color.Orange, Color.Turquoise, Color.HotPink, Color.Peru, Color.Aquamarine];
 
     readonly Dictionary<int, Point> pointers = [];
-    readonly int position;   // how the picture is turned: the controller reports in the panel's own orientation
+    readonly Func<(Rectangle Bounds, int Orientation)> screen;
+    int position;   // how the picture is turned: the controller reports in the panel's own orientation
     IReadOnlyDictionary<int, PointF> fingers = new Dictionary<int, PointF>();
     int most;
     string gesture = "none yet";
 
-    public TouchTest(Rectangle screen, int position)
+    public TouchTest(Func<(Rectangle, int)> screen)
     {
-        this.position = position;
+        this.screen = screen;
         (Text, Icon) = ("Xeneon Touch test", SystemIcons.Application);
-        (FormBorderStyle, StartPosition, Bounds, TopMost) = (FormBorderStyle.None, FormStartPosition.Manual, screen, true);
+        (FormBorderStyle, StartPosition, TopMost) = (FormBorderStyle.None, FormStartPosition.Manual, true);
+        Fill();
         (BackColor, DoubleBuffered, KeyPreview) = (Color.Black, true, true);
         var close = new Button { Text = "Close", AutoSize = true, Font = new("Segoe UI", 14), BackColor = SystemColors.Control, Anchor = AnchorStyles.Top | AnchorStyles.Right };
         close.Click += (_, _) => Close();
@@ -40,6 +43,10 @@ sealed class TouchTest : Form
         close.Location = new(ClientSize.Width - close.Width - 24, 24);
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
     }
+
+    void Fill() => (Bounds, position) = screen();
+
+    void OnDisplayChanged(object? sender, EventArgs e) => BeginInvoke(Fill);   // turned while the test is open
 
     static void Listen(uint flags, IntPtr window)
     {
@@ -52,13 +59,15 @@ sealed class TouchTest : Form
         base.OnHandleCreated(e);
         const uint RIDEV_INPUTSINK = 0x100;   // also when Windows sends the touches to another monitor
         Listen(RIDEV_INPUTSINK, Handle);
+        SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
     }
 
-    protected override void OnFormClosed(FormClosedEventArgs e)
+    protected override void OnHandleDestroyed(EventArgs e)
     {
+        SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         const uint RIDEV_REMOVE = 1;
         Listen(RIDEV_REMOVE, IntPtr.Zero);
-        base.OnFormClosed(e);
+        base.OnHandleDestroyed(e);
     }
 
     protected override void WndProc(ref Message m)

@@ -122,12 +122,27 @@ static class Admin
         if (!RunningInstalled)
         {
             Directory.CreateDirectory(InstallFolder);
-            File.Copy(Environment.ProcessPath!, InstalledExe, overwrite: true);
+            CopyInstalled();
         }
         foreach (var connector in KnownConnectors()) AddOverride(connector);
         CreateApplyTask();
         CreateSignInTask();
         DoApply();
+    }
+
+    /// <summary>
+    /// Windows can't replace a program while it runs. The app has closed by now, but the scheduled task may be running the
+    /// installed copy: it takes up to 10 s.
+    /// </summary>
+    static void CopyInstalled()
+    {
+        for (int tries = 1; ; tries++)
+            try { File.Copy(Environment.ProcessPath!, InstalledExe, overwrite: true); return; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && tries < 30)
+            {
+                if (tries == 1) Log.Write("waiting to replace the installed copy: " + e.Message);
+                Thread.Sleep(500);
+            }
     }
 
     static void DoRemove()

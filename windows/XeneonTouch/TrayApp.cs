@@ -308,8 +308,7 @@ sealed class TrayApp : ApplicationContext
     {
         if (touchTest == null)
         {
-            var (bounds, orientation) = XeneonScreen();
-            touchTest = new(bounds, orientation);
+            touchTest = new(XeneonScreen);
             touchTest.FormClosed += (_, _) => touchTest = null;
             touchTest.Show();
         }

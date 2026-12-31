@@ -91,11 +91,14 @@ static class Native
         return CM_Get_Device_Interface_ListW(type, null, list, length, 0) == 0 ? new string(list).Split('\0', StringSplitOptions.RemoveEmptyEntries) : [];
     }
 
-    /// <summary>Opens a device for asynchronous use, shared with other programs. Not readWrite: only to ask what it is.</summary>
-    public static SafeFileHandle OpenDevice(string path, bool readWrite)
+    /// <summary>
+    /// Opens a device for asynchronous use. Not readWrite: only to ask what it is. Shared with other programs, except a serial
+    /// port: Windows only opens those for one program.
+    /// </summary>
+    public static SafeFileHandle OpenDevice(string path, bool readWrite, bool shared = true)
     {
         const uint GENERIC_READ_WRITE = 0xC0000000, SHARE_READ_WRITE = 3, OPEN_EXISTING = 3, FILE_FLAG_OVERLAPPED = 0x40000000;
-        return CreateFileW(path, readWrite ? GENERIC_READ_WRITE : 0, SHARE_READ_WRITE, IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, IntPtr.Zero);
+        return CreateFileW(path, readWrite ? GENERIC_READ_WRITE : 0, shared ? SHARE_READ_WRITE : 0, IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, IntPtr.Zero);
     }
 
     const uint RIDI_DEVICENAME = 0x20000007;
