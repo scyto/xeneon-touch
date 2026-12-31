@@ -48,6 +48,8 @@ sealed class TrayApp : ApplicationContext
         timer.Tick += (_, _) => Poll();
         timer.Start();
         Poll();
+        if (Native.TakeSnapshot().Real is { } display)
+            Log.Write($"display connected since {Native.ArrivalTime(Logic.InstanceId(display.Path))?.ToLocalTime():HH:mm:ss}");
     }
 
     void Poll()

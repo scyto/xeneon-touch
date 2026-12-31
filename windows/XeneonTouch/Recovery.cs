@@ -12,36 +12,55 @@ sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<
     const uint InputUsbC = 0x0F, InputHdmi = 0x11, PowerOn = 1;
     const int MaxAttempts = 3;
 
-    // Too soon after power-up an attempt doesn't take. Measured on Windows: 10 s after the placeholder appeared failed.
-    static readonly TimeSpan BootWait = TimeSpan.FromSeconds(20);
+    // Too soon after power-up an attempt doesn't take. Measured: 11 s after the placeholder appeared failed, 23 s worked.
+    static readonly TimeSpan BootWait = TimeSpan.FromSeconds(15);
+
+    // The placeholder goes away 10 s after the switch back to HDMI (measured twice). Later than this, the attempt failed.
+    static readonly TimeSpan SwitchWait = TimeSpan.FromSeconds(13);
 
     /// <summary>True when the real EDID is back.</summary>
     public bool Run()
     {
+        if (Placeholder() is not { } first) return Gone();
         status("Wrong EDID: waiting for the Xeneon Edge to start…");
-        var clock = Stopwatch.StartNew();
-        while (clock.Elapsed < BootWait)
+        // Counted from when Windows saw the display, so there's no wait if it was there long before this app started.
+        var seen = Native.ArrivalTime(Logic.InstanceId(first.Path)) ?? DateTime.UtcNow;
+        double Age() => (DateTime.UtcNow - seen).TotalSeconds;
+        Log.Write($"placeholder is {Age():0.0} s old");
+        while (Age() >= 0 && Age() < BootWait.TotalSeconds)
         {
             if (Placeholder() == null) return Gone();
-            Thread.Sleep(1000);
+            Thread.Sleep(250);
         }
         for (int attempt = 1; attempt <= MaxAttempts; attempt++)
         {
             if (Placeholder() is not { } monitor) return Gone();
             status($"Wrong EDID: resetting the HDMI input (attempt {attempt})…");
-            if (SwitchInput(monitor))
-                Log.Write($"attempt {attempt}: input switched, {clock.Elapsed.TotalSeconds:0} s after the placeholder was seen");
-            for (int i = 0; i < 25; i++)
+            // A short stay on USB-C first; the longer one is what's known to work.
+            int hold = attempt == 1 ? 3000 : 5000;
+            Log.Write($"attempt {attempt}: at {Age():0.0} s, {hold / 1000} s on USB-C");
+            if (!SwitchInput(monitor, hold)) { Thread.Sleep(3000); continue; }
+            if (WaitForReal())
             {
-                if (Native.TakeSnapshot().Real != null)
-                {
-                    Log.Write($"real EDID back, {clock.Elapsed.TotalSeconds:0} s after the placeholder was seen");
-                    return true;
-                }
-                Thread.Sleep(1000);
+                Log.Write($"attempt {attempt} worked: real EDID back at {Age():0.0} s");
+                return true;
             }
+            Log.Write($"attempt {attempt} didn't take");
         }
         return Native.TakeSnapshot().Real != null;
+    }
+
+    /// <summary>Waits for the real EDID, giving up early if the placeholder never goes away.</summary>
+    bool WaitForReal()
+    {
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            if (Native.TakeSnapshot().Real != null) return true;
+            if (clock.Elapsed > SwitchWait && Placeholder() != null) return false;
+            Thread.Sleep(250);
+        }
+        return false;
     }
 
     MonitorInfo? Placeholder() => Logic.FindPlaceholder(Native.TakeSnapshot(), knownConnectors());
@@ -53,7 +72,7 @@ sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<
         return Native.TakeSnapshot().Real != null;
     }
 
-    static bool SwitchInput(MonitorInfo monitor)
+    static bool SwitchInput(MonitorInfo monitor, int holdMs)
     {
         var ddc = Native.Ddc.Open(monitor);
         if (ddc == null) { Log.Write("can't open DDC/CI to the display"); return false; }
@@ -72,7 +91,7 @@ sealed class Recovery(Func<IReadOnlyCollection<string>> knownConnectors, Action<
             ddc.Write(VcpPower, PowerOn);
             Thread.Sleep(300);
             bool switched = ddc.Write(VcpInput, InputUsbC);
-            if (switched) Thread.Sleep(5000); else Log.Write("switch to USB-C refused");
+            if (switched) Thread.Sleep(holdMs); else Log.Write("switch to USB-C refused");
             return switched;
         }
         finally

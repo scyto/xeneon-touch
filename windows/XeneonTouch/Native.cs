@@ -59,6 +59,22 @@ static class Native
     [DllImport("dxva2.dll", SetLastError = true)] static extern bool SetVCPFeature(IntPtr monitor, byte code, uint value);
     [DllImport("dxva2.dll")] static extern bool DestroyPhysicalMonitor(IntPtr monitor);
 
+    [StructLayout(LayoutKind.Sequential)] struct DEVPROPKEY { public Guid Category; public uint Id; }
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] static extern int CM_Locate_DevNodeW(out uint node, string instanceId, uint flags);
+    [DllImport("cfgmgr32.dll")] static extern int CM_Get_DevNode_PropertyW(uint node, in DEVPROPKEY key, out uint type, out long value, ref uint size, uint flags);
+
+    /// <summary>When a present device last connected (UTC), or null.</summary>
+    public static DateTime? ArrivalTime(string instanceId)
+    {
+        const uint DEVPROP_TYPE_FILETIME = 0x10;
+        var lastArrival = new DEVPROPKEY { Category = new("83da6326-97a6-4088-9453-a1923f573b29"), Id = 102 };
+        uint size = sizeof(long);
+        return CM_Locate_DevNodeW(out uint node, instanceId, 0) == 0
+            && CM_Get_DevNode_PropertyW(node, lastArrival, out uint type, out long time, ref size, 0) == 0
+            && type == DEVPROP_TYPE_FILETIME ? DateTime.FromFileTimeUtc(time) : null;
+    }
+
     const uint RIDI_DEVICENAME = 0x20000007;
     const uint EDD_GET_DEVICE_INTERFACE_NAME = 1;
 
