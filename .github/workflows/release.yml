@@ -35,7 +35,7 @@ jobs:
     uses: ./.github/workflows/firmware.yml
 
   windows:
-    needs: on-main
+    needs: [on-main, firmware]
     uses: ./.github/workflows/windows.yml
 
   app:

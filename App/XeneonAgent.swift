@@ -216,6 +216,7 @@ final class XeneonAgent: ObservableObject {
             configured = false
             set(\.connection, placeholder ? .placeholder : .notConnected)
         }
+        ScreenControlAgent.shared.refresh()
         set(\.health, overallHealth(recovery: recovery, xeneonPresent: x != nil, placeholder: placeholder,
                                     configured: configured, touch: touch))
     }

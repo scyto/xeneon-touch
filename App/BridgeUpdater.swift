@@ -5,7 +5,7 @@ import IOKit.serial
 // Installs the bridge firmware bundled with the app (issues 6 and 7):
 //  1. sends BOOT then UPDATE to the bridge's serial port, which arms an update and pauses touch (firmware before
 //     UPDATE existed only knows BOOT and enters the bootloader with its drive; newer firmware enters it without);
-//  2. asks, on the Xeneon Edge itself, for five fingers held still for 3 s (the bridge sees them, the Mac can't fake
+//  2. asks, on the Xeneon Edge itself, for four fingers held still for 3 s (the bridge sees them, the Mac can't fake
 //     them) within 15 s;
 //  3. writes the firmware over the bootloader's PICOBOOT interface, verifies it and restarts the board (falls back to
 //     copying onto the RP2350 drive if PICOBOOT fails and a drive is there);
@@ -24,7 +24,7 @@ final class BridgeUpdater: ObservableObject {
         var message: String {
             switch self {
             case .idle: return ""
-            case .waitingForHold(let s): return "Hold five fingers still on the Xeneon Edge for 3 s (\(s) s left)."
+            case .waitingForHold(let s): return "Hold \(BridgeUpdater.fingers) fingers still on the Xeneon Edge for 3 s (\(s) s left)."
             case .installing: return "Installing the firmware…"
             case .restarting: return "Waiting for the bridge to restart…"
             case .done(let v): return "Bridge firmware updated to \(v)."
@@ -39,6 +39,17 @@ final class BridgeUpdater: ObservableObject {
     static let bundledFirmware = Bundle.main.url(forResource: "xeneon_bridge", withExtension: "uf2")
     static let bundledVersion: String? = Bundle.main.url(forResource: "xeneon_bridge", withExtension: "version")
         .flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+    // How many fingers the connected bridge asks for: its firmware counts them, and older firmware wants five. Kept for
+    // when the bridge has gone to its bootloader.
+    static private(set) var fingers = "four"
+    static func readFingers() {
+        let s = IOKitLookup.bridgeDevice()
+        guard s != 0 else { return }
+        defer { IOObjectRelease(s) }
+        let revision = IORegistryEntryCreateCFProperty(s, "bcdDevice" as CFString, nil, 0)?.takeRetainedValue() as? Int ?? 0
+        fingers = revision >= Int(XT_BRIDGE_REVISION) ? "four" : "five"
+    }
 
     private static let armSeconds = 15.0          // matches BOOT_ARM_MS in the firmware
     private var timer: Timer?
@@ -56,6 +67,7 @@ final class BridgeUpdater: ObservableObject {
         guard Self.write("BOOT\nUPDATE\n", to: port) else { state = .failed("Couldn't write to \(port).") ; return }
         // Anything already in its bootloader now isn't the bridge's response to this update; ignore it.
         existingBootloaders = Picoboot.bootloaderIDs()
+        Self.readFingers()
         startedAt = Date()
         state = .waitingForHold(secondsLeft: Int(Self.armSeconds))
         prompt.show(onCancel: { [weak self] in
@@ -133,12 +145,12 @@ final class BridgeUpdater: ObservableObject {
             let bootloaderUp = !Picoboot.bootloaderIDs().subtracting(existingBootloaders).isEmpty
             if elapsed > Self.armSeconds + (bootloaderUp ? 15 : 1) {
                 finish(.failed(bootloaderUp ? "The bridge is in update mode but the firmware couldn't be installed. Click Install to try again."
-                                            : "No five-finger hold seen in time. Touch is back; try again."))
+                                            : "The hold wasn't seen in time. Touch is back; try again."))
                 return
             }
             let left = max(0, Int((Self.armSeconds - elapsed).rounded(.up)))
             state = bootloaderUp ? .waitingForHold(secondsLeft: 0) : .waitingForHold(secondsLeft: left)
-            prompt.update("Hold five fingers still on this screen for 3 seconds",
+            prompt.update("Hold \(Self.fingers) fingers still on this screen for 3 seconds",
                           detail: bootloaderUp ? "Got it. Waiting for the bridge's drive…" : "Touch is paused while the bridge waits. \(left) s left.")
         case .restarting:
             if Versions.bridgeFirmware() == version { finish(.done(version)); return }

@@ -45,6 +45,15 @@ coloured rings show each finger the touch controller reports, a white crosshair 
 the top line counts fingers and names the gesture macOS recognises (pinch, rotate, scroll, long press). Press
 Esc or Close to exit.
 
+### Picture settings
+
+Click the hand icon › **Picture…** for brightness, backlight, contrast and colour. **Restore Defaults** sets
+iCUE's default values.
+
+**Auto rotation** (off by default) turns the picture when you turn the Xeneon Edge.
+
+Both work over the Xeneon Edge's USB cable or through the bridge. The bridge may need a firmware update first.
+
 ### Keeping the Dock on the main display
 
 With "Displays have separate Spaces" on, macOS moves a bottom Dock to any display whose bottom edge the pointer
@@ -77,11 +86,14 @@ placeholder EDID; the app usually recovers it within a minute.
 3. Connect video over HDMI.
 4. Connect the Xeneon Edge's USB-C cable to the board's USB-A port (with a USB-C to USB-A adapter), then the board's USB-C port to the Mac.
 
-**Updates:** when the app has newer bridge firmware, the menu says so. Click **Update** in Settings, then hold five fingers still on the Xeneon Edge for 3 seconds when it asks. The hold confirms the update in person.
+**Updates:** when the app has newer bridge firmware, the menu says so. Click **Update** in Settings, then hold four fingers still on the Xeneon Edge for 3 seconds when it asks (five with older firmware). The hold confirms the update in person.
 
 Details, manual updates and the serial log: [bridge/README.md](../bridge/README.md).
 
 ## Troubleshooting
+
+The app logs picture settings and auto rotation to the system log:
+`log show --last 10m --predicate 'subsystem == "com.alexbal.XeneonTouch"'`
 
 | Symptom | Fix |
 | --- | --- |

@@ -1,6 +1,7 @@
 name: Windows app
 
-# Builds and tests the Windows tray app. Called by CI, Dev build and Release.
+# Builds and tests the Windows tray app, with the bridge firmware from the same run in it. Called by CI, Dev build and Release,
+# after Firmware.
 on:
   workflow_call:
 
@@ -16,14 +17,19 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with: { dotnet-version: 10.0.x }
+      - name: Firmware to bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: firmware, path: build/firmware }
       - name: Tests
         run: dotnet test windows/Tests
       - name: Build
         run: dotnet publish windows/XeneonTouch -c Release -o windows/out
       - name: Package
+        id: package
         shell: pwsh
         run: |
           $label = (Get-Item windows/out/XeneonTouch.exe).VersionInfo.ProductVersion -replace '^v', ''
           Compress-Archive windows/out/XeneonTouch.exe, LICENSE "windows/out/XeneonTouch-Windows-$label.zip"
+          "label=$label" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: windows, path: "windows/out/XeneonTouch-Windows-*.zip" }
+        with: { name: "XeneonTouch-Windows-${{ steps.package.outputs.label }}", path: "windows/out/XeneonTouch-Windows-*.zip" }

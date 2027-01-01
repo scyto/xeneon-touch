@@ -1,10 +1,14 @@
+using System.Drawing;
+
 namespace XeneonTouch;
 
 /// <summary>IDs from Shared/XeneonProtocol.h, as Windows spells them. The tests check they agree.</summary>
 static class Ids
 {
     public const string BridgeUsb = "VID_1209&PID_5854";
+    public const int BridgeRevision = 0x0102;      // its device version from which an update takes four fingers, not five
     public const string ControllerUsb = "VID_27C0&PID_0859";
+    public const string CorsairUsb = "VID_1B1C&PID_1D0D";   // the Xeneon Edge's control device
     public const string Display = "CRXED00";       // Xeneon Edge
     public const string Placeholder = "SYN3000";   // "Non-PnP" placeholder EDID after a power cycle
 }
@@ -112,6 +116,22 @@ static class Logic
         : FindPlaceholder(s, knownConnectors) is not { } p ? FindOff(s, knownConnectors) != null ? Picture.Off : FindUnsure(s, knownConnectors) != null ? Picture.Unsure : Picture.Absent
         : p.OffersNative ? Picture.Overridden : Picture.Placeholder;
 
+    /// <summary>
+    /// The bridge's version from its USB device path (\\?\usb#vid_1209&amp;pid_5854#v0.2.10#{guid}): it carries it as its serial
+    /// number. Windows may change the case.
+    /// </summary>
+    public static string BridgeVersion(string usbPath) => usbPath.Split('#') is { Length: 4 } parts ? parts[2].ToLowerInvariant() : "";
+
+    public static bool SameVersion(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether to offer the firmware in the app: releases (v1.2.3) when newer, other builds (dev-1234567) when different.</summary>
+    public static bool BridgeUpdateAvailable(string? installed, string? bundled)
+    {
+        if (string.IsNullOrEmpty(installed) || string.IsNullOrEmpty(bundled) || SameVersion(installed, bundled)) return false;
+        static Version? Release(string s) => s[0] is 'v' or 'V' && s.Count(c => c == '.') == 2 && Version.TryParse(s[1..], out var v) ? v : null;
+        return Release(installed) is not { } a || Release(bundled) is not { } b || a < b;
+    }
+
     /// <summary>The EDID's 128-byte blocks from a hex dump. Throws if it isn't a whole, valid EDID.</summary>
     public static byte[][] EdidBlocks(string hex)
     {
@@ -120,4 +140,30 @@ static class Logic
         if (blocks.Length != edid[126] + 1 || blocks.Any(b => b.Length != 128 || b.Sum(x => x) % 256 != 0)) throw new FormatException("bad EDID");
         return blocks;
     }
+}
+
+/// <summary>The touch controller's multi-touch report (docs/how-it-works.md). The bridge passes it on unchanged.</summary>
+static class TouchReport
+{
+    const int Slots = 10, SlotSize = 5, Length = 54;
+    const float MaxX = 16383, MaxY = 9599;
+
+    /// <summary>The fingers that are down, by contact number, from 0 to 1 across the panel. Null for another report.</summary>
+    public static Dictionary<int, PointF>? Fingers(ReadOnlySpan<byte> r)
+    {
+        if (r.Length < Length || r[0] != 0x0D) return null;
+        var down = new Dictionary<int, PointF>();
+        for (int i = 0; i < Math.Min(r[Length - 1], (byte)Slots); i++)
+        {
+            var c = r.Slice(1 + i * SlotSize, SlotSize);
+            if ((c[0] & 1) != 0) down[c[0] >> 4] = new((c[1] | c[2] << 8) / MaxX, (c[3] | c[4] << 8) / MaxY);
+        }
+        return down;
+    }
+
+    /// <summary>The same place on the picture when it's turned by this many quarter turns.</summary>
+    public static PointF Turned(PointF p, int quarterTurns) => quarterTurns switch
+    {
+        1 => new(1 - p.Y, p.X), 2 => new(1 - p.X, 1 - p.Y), 3 => new(p.Y, 1 - p.X), _ => p,
+    };
 }

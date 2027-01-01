@@ -2,7 +2,8 @@
 // and a Mac. Core 1 runs a TinyUSB host on the PIO-USB USB-A port and enumerates the controller without
 // reading string descriptors, which makes it send 10-finger reports (0x0D). Core 0 runs a TinyUSB device on
 // the native USB-C port that presents the same digitizer descriptor to the Mac and forwards each report.
-// A CDC serial port on the device side carries a log.
+// A CDC serial port on the device side carries a log. A second HID interface passes known picture and position requests
+// to the Xeneon Edge's Corsair device, and its replies back.
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -19,6 +20,7 @@
 #include "xeneon_desc.h"
 #include "bridge_version.h"
 #include "report_logic.h"
+#include "control_logic.h"
 #include "XeneonProtocol.h"
 
 #ifndef BRIDGE_HOST_DP_PIN
@@ -36,7 +38,12 @@ typedef struct {
     char text[160];
 } log_msg_t;
 
+typedef struct {
+    uint8_t data[XT_CTL_REPORT_LEN];
+} control_msg_t;
+
 static queue_t report_q, log_q;
+static queue_t control_out_q, control_in_q;   // to and from the Corsair device
 
 // Queues a line for the CDC log (written out by core 0).
 static int vblog(const char *fmt, va_list ap)
@@ -66,12 +73,11 @@ int bridge_printf(const char *fmt, ...)
 }
 
 // Firmware update without the BOOT button. Any program on the Mac can write to the serial port, so the BOOT command
-// only arms the update: it reboots into the UF2 bootloader once someone holds BOOT_FINGERS fingers still on the
+// only arms the update: it reboots into the UF2 bootloader once someone holds XT_UPDATE_FINGERS fingers still on the
 // Xeneon Edge for BOOT_HOLD_MS within BOOT_ARM_MS. The bridge counts fingers from the controller's own reports, which
 // nothing on the Mac can produce, so a person must be there. While armed, touch is not forwarded: the screen goes
-// dead, so an unexpected arm is obvious. (A program could still show its own "hold five fingers" prompt; the docs say
+// dead, so an unexpected arm is obvious. (A program could still show its own "hold four fingers" prompt; the docs say
 // a real update only starts from Xeneon Touch's Settings.)
-#define BOOT_FINGERS 5
 #define BOOT_HOLD_MS 3000
 #define BOOT_ARM_MS 15000
 #define BOOT_STILL_TOLERANCE 600   // raw units (of 16383 / 9599): about 90 px across, 45 px down
@@ -100,7 +106,7 @@ static void update_boot_arming(void)
         boot_hold_logs = 0;
         boot_deadline_ms = to_ms_since_boot(get_absolute_time()) + BOOT_ARM_MS;
         blog("update armed (touch paused): hold %d fingers still on the Xeneon Edge for %d s within %d s\r\n",
-             BOOT_FINGERS, BOOT_HOLD_MS / 1000, BOOT_ARM_MS / 1000);
+             XT_UPDATE_FINGERS, BOOT_HOLD_MS / 1000, BOOT_ARM_MS / 1000);
     }
     if (boot_deadline_ms && !boot_armed()) {
         boot_deadline_ms = 0;
@@ -112,7 +118,7 @@ static void update_boot_arming(void)
 static void check_boot_confirmation(const uint8_t *r, uint8_t len)
 {
     if (!boot_armed()) { boot_holding = false; return; }
-    if (report_tip_count(r, len) < BOOT_FINGERS) { boot_holding = false; return; }
+    if (report_tip_count(r, len) < XT_UPDATE_FINGERS) { boot_holding = false; return; }
     if (boot_holding && !report_fingers_still(boot_hold_report, r, len, BOOT_STILL_TOLERANCE)) {
         boot_holding = false;
         if (boot_hold_logs++ < 6) blog("update hold restarted: fingers moved\r\n");
@@ -135,6 +141,12 @@ static uint8_t mode_buf[3] = {XT_FEATURE_INPUT_MODE, 0x02, 0x00};
 static int mode_sets;
 static uint8_t dig_addr, dig_idx = 0xff;
 static uint8_t mouse_addr, mouse_idx = 0xff;
+static uint8_t control_addr, control_idx = 0xff;   // the Corsair device
+// Requests from the computer, sent to the device, acknowledged by it; reports from the device, passed to the computer.
+static volatile uint32_t count_control_asked, count_control_out, count_control_acked, count_control_in, count_control_back;
+static int control_step = -1;   // prepare_screen()'s next step, or -1 when it has ended
+static absolute_time_t control_step_at;
+static uint32_t control_in_before;
 static volatile bool reswitch_requested;
 static absolute_time_t last_reswitch;
 static volatile uint32_t count_mouse, count_reswitch;
@@ -158,6 +170,58 @@ static void send_mode_switch(void)
     last_reswitch = get_absolute_time();
     count_reswitch++;
 }
+
+static bool send_to_screen(const uint8_t *request)
+{
+    bool sent = tuh_hid_send_report(control_addr, control_idx, 0, request, XT_CTL_REPORT_LEN);   // 0: the data has the report ID
+    if (sent) count_control_out++;
+    return sent;
+}
+
+// The Corsair device can get into a state where it acknowledges requests but never answers, and stay in it when the bridge
+// restarts. It was seen with firmware that asked as soon as the device appeared; reading its USB strings ended it. After a
+// power cut it answered with no string read. So wait a moment before the first request, and read strings, one at a time,
+// only while no answer comes. The log says what it took. Requests from the computer wait until this ends.
+static void prepare_screen(void)
+{
+    static const int8_t strings[] = {-1, 5, 3, 1, 2, 0};   // -1: none. 5 is in no descriptor, but iCUE reads it
+    static uint8_t text[255];                              // the whole string at once, never its length first
+    static const uint8_t ask_position[XT_CTL_REPORT_LEN] = {XT_CTL_REPORT_ID, XT_CTL_POSITION};
+    if (control_step > 0 && count_control_in != control_in_before) {
+        int last = strings[control_step - 1];
+        if (last < 0) blog("screen controls: answer without reading a string\r\n");
+        else blog("screen controls: answer after string %d (read %d)\r\n", last, control_step - 1);
+        control_step = -1;
+        return;
+    }
+    if (!time_reached(control_step_at)) return;
+    if (control_step == (int)sizeof strings) {
+        blog("screen controls: no answer after every string\r\n");
+        control_step = -1;
+        return;
+    }
+    int index = strings[control_step];
+    if (index >= 0) {
+        uint8_t result = tuh_descriptor_get_string_sync(control_addr, (uint8_t)index, index ? 0x0409 : 0, text, sizeof text);
+        if (result != XFER_RESULT_SUCCESS) blog("screen controls: string %d result %u\r\n", index, result);
+    }
+    if (control_idx == 0xff) return;   // it went while the bridge waited for it
+    control_in_before = count_control_in;
+    if (!send_to_screen(ask_position)) blog("screen controls: position not asked\r\n");
+    control_step++;
+    control_step_at = make_timeout_time_ms(1000);   // it answers this one in about 6 ms
+}
+
+// Sends the next picture or position request. Without the Corsair device they are dropped, so none arrives late.
+static void send_control_request(void)
+{
+    control_msg_t m;
+    if (control_idx != 0xff && control_step >= 0) { prepare_screen(); return; }
+    if (control_idx != 0xff && !tuh_hid_send_ready(control_addr, control_idx)) return;
+    if (!queue_try_remove(&control_out_q, &m) || control_idx == 0xff) return;
+    if (!send_to_screen(m.data)) blog("screen control request 0x%02x not sent\r\n", m.data[1]);
+}
+
 static uint8_t contact_max = 15;
 static uint8_t feat_buf[8];
 
@@ -198,6 +262,7 @@ static void core1_main(void)
             queue_mode_set();
         }
         if (mode_set_retry) queue_mode_set();
+        send_control_request();
     }
 }
 
@@ -218,6 +283,7 @@ void tuh_umount_cb(uint8_t daddr)
     blog("device %u unmounted\r\n", daddr);
     if (daddr == dig_addr) { dig_idx = 0xff; mode_set_retry = false; }
     if (daddr == mouse_addr) mouse_idx = 0xff;
+    if (daddr == control_addr) control_idx = 0xff;
 }
 
 void tuh_hid_mount_cb(uint8_t daddr, uint8_t idx, const uint8_t *desc, uint16_t len)
@@ -244,12 +310,21 @@ void tuh_hid_mount_cb(uint8_t daddr, uint8_t idx, const uint8_t *desc, uint16_t 
             queue_mode_set();
         }
     }
-    // Poll the digitizer, and the controller's mouse interface (80-byte descriptor) to notice if the
-    // controller falls back to mouse mode. Skip the vendor interface and the Corsair HID device behind
-    // the same hub: they would only add traffic on the PIO bus.
+    // The Corsair device behind the same hub. Its position report comes unasked when the Xeneon Edge is turned, but not
+    // when it starts, so ask for it: the computer can't tell that it has restarted.
+    bool is_control = vid == XT_CORSAIR_VID && pid == XT_CORSAIR_PID && control_idx == 0xff;
+    if (is_control) {
+        blog("screen controls found\r\n");
+        control_addr = daddr;
+        control_idx = idx;
+        control_step = 0;
+        control_step_at = make_timeout_time_ms(500);   // after the touch controller's own start-up
+    }
+    // Poll the digitizer, the Corsair device, and the controller's mouse interface (80-byte descriptor) to notice if
+    // the controller falls back to mouse mode. Skip the vendor interface: it would only add traffic on the PIO bus.
     bool is_mouse = controller && len == CONTROLLER_MOUSE_DESC_LEN;
     if (is_mouse) { mouse_addr = daddr; mouse_idx = idx; }
-    if ((is_digitizer || is_mouse) && !tuh_hid_receive_report(daddr, idx))
+    if ((is_digitizer || is_mouse || is_control) && !tuh_hid_receive_report(daddr, idx))
         blog("receive idx %u failed\r\n", idx);
 }
 
@@ -258,6 +333,7 @@ void tuh_hid_umount_cb(uint8_t daddr, uint8_t idx)
     blog("hid idx %u unmounted\r\n", idx);
     if (daddr == dig_addr && idx == dig_idx) dig_idx = 0xff;
     if (daddr == mouse_addr && idx == mouse_idx) mouse_idx = 0xff;
+    if (daddr == control_addr && idx == control_idx) control_idx = 0xff;
 }
 
 void tuh_hid_get_report_complete_cb(uint8_t daddr, uint8_t idx, uint8_t report_id, uint8_t report_type, uint16_t len)
@@ -282,7 +358,14 @@ void tuh_hid_set_report_complete_cb(uint8_t daddr, uint8_t idx, uint8_t report_i
 
 void tuh_hid_report_received_cb(uint8_t daddr, uint8_t idx, const uint8_t *report, uint16_t len)
 {
-    if (len > 0 && report[0] == XT_REPORT_MULTITOUCH && idx == dig_idx) {
+    if (daddr == control_addr && idx == control_idx) {
+        control_msg_t m = {{0}};
+        if (count_control_in++ < 5) blog("screen control reply 0x%02x, %u bytes\r\n", len > 1 ? report[1] : 0, len);
+        if (len > XT_CTL_DATA && len <= sizeof m.data && report[0] == XT_CTL_REPORT_ID) {
+            memcpy(m.data, report, len);
+            queue_try_add(&control_in_q, &m);
+        }
+    } else if (len > 0 && report[0] == XT_REPORT_MULTITOUCH && idx == dig_idx) {
         if (count_0d++ < 3) blog("first 0x0D reports arriving (%u bytes, %u contacts)\r\n", len, report[len - 1]);
         report_msg_t m = {.len = (uint8_t)(len > sizeof m.data ? sizeof m.data : len)};
         memcpy(m.data, report, m.len);
@@ -311,6 +394,14 @@ void tuh_hid_report_received_cb(uint8_t daddr, uint8_t idx, const uint8_t *repor
 
 static volatile uint32_t count_failed;
 
+// Also called when sending failed, then with nothing sent.
+void tuh_hid_report_sent_cb(uint8_t daddr, uint8_t idx, const uint8_t *report, uint16_t len)
+{
+    if (daddr != control_addr || idx != control_idx) return;
+    if (len) count_control_acked++;
+    else blog("screen control request 0x%02x failed\r\n", report[1]);
+}
+
 
 void tuh_hid_report_failed_cb(uint8_t daddr, uint8_t idx, xfer_result_t result)
 {
@@ -326,7 +417,7 @@ void tuh_hid_report_failed_cb(uint8_t daddr, uint8_t idx, xfer_result_t result)
 uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_t report_type, uint8_t *buffer,
                                uint16_t reqlen)
 {
-    (void)instance;
+    if (instance != 0) return 0;
     if (report_type == HID_REPORT_TYPE_FEATURE && report_id == XT_FEATURE_CONTACT_MAX && reqlen >= 1) {
         buffer[0] = contact_max;
         return 1;
@@ -342,7 +433,16 @@ uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id, hid_report_t
 void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_t report_type, const uint8_t *buffer,
                            uint16_t bufsize)
 {
-    (void)instance; (void)buffer;
+    if (instance == 1) {
+        // Over the OUT endpoint the report ID is in the data. In a control request TinyUSB has taken it out.
+        control_msg_t in = {{report_id}}, out;
+        uint16_t at = report_id ? 1 : 0;
+        if (report_type != HID_REPORT_TYPE_OUTPUT || bufsize + at > sizeof in.data) return;
+        memcpy(in.data + at, buffer, bufsize);
+        if (control_request(in.data, (uint16_t)(bufsize + at), out.data)) { count_control_asked++; queue_try_add(&control_out_q, &out); }
+        else blog("screen control request 0x%02x refused\r\n", in.data[1]);
+        return;
+    }
     blog("mac set report type %u id 0x%02x len %u (ignored)\r\n", report_type, report_id, bufsize);
 }
 
@@ -389,6 +489,8 @@ int main(void)
 
     queue_init(&report_q, sizeof(report_msg_t), 32);
     queue_init(&log_q, sizeof(log_msg_t), 160);
+    queue_init(&control_out_q, sizeof(control_msg_t), 8);
+    queue_init(&control_in_q, sizeof(control_msg_t), 8);
 
     multicore_reset_core1();
     multicore_launch_core1(core1_main);
@@ -417,6 +519,10 @@ int main(void)
             have_pending = false;
         }
 
+        control_msg_t reply;
+        if (tud_hid_n_ready(1) && queue_try_remove(&control_in_q, &reply))
+            count_control_back += tud_hid_n_report(1, reply.data[0], reply.data + 1, sizeof reply.data - 1);
+
         log_msg_t m;
         bool wrote = false;
         while (tud_cdc_connected() && tud_cdc_write_available() >= sizeof m.text && queue_try_remove(&log_q, &m)) {
@@ -439,12 +545,16 @@ int main(void)
                 while (true) tight_loop_contents();
             }
             failed_before = failed_now;
+            if (!tud_cdc_connected()) continue;   // nobody reads it: keep the log's room for what happened
             blog("status %s: digitizer %s, lines GP%d/%d=%d%d, 0x0D %lu, other %lu, fwd %lu, drop %lu, failed %lu, ghost-lifts %lu, mouse %lu, re-switch %lu\r\n",
                  BRIDGE_VERSION, dig_idx != 0xff ? "up" : "down", BRIDGE_HOST_DP_PIN, BRIDGE_HOST_DP_PIN + 1,
                  gpio_get(BRIDGE_HOST_DP_PIN), gpio_get(BRIDGE_HOST_DP_PIN + 1), (unsigned long)count_0d, (unsigned long)count_other,
                  (unsigned long)count_forwarded, (unsigned long)count_dropped,
                  (unsigned long)count_failed, (unsigned long)count_ghost,
                  (unsigned long)count_mouse, (unsigned long)count_reswitch);
+            blog("screen controls %s: asked %lu, sent %lu, acked %lu, replies %lu, returned %lu\r\n",
+                 control_idx != 0xff ? "up" : "down", (unsigned long)count_control_asked, (unsigned long)count_control_out,
+                 (unsigned long)count_control_acked, (unsigned long)count_control_in, (unsigned long)count_control_back);
         }
         if (wrote) tud_cdc_write_flush();
     }

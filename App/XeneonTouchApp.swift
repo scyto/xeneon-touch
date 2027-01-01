@@ -236,6 +236,12 @@ struct XeneonTouchApp: App {
         }
         .windowResizability(.contentSize)
         .defaultPosition(.center)
+
+        Window("Xeneon Edge Picture", id: "picture") {
+            PictureView()
+        }
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
     }
 }
 
@@ -308,6 +314,10 @@ private struct MenuContent: View {
             Divider()
             HStack {
                 Button("Test Touch") { TouchTest.shared.show() }
+                Button("Picture…") {
+                    openWindow(id: "picture")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
                 Button("Settings…") {
                     openWindow(id: "settings")
                     NSApp.activate(ignoringOtherApps: true)
@@ -317,7 +327,45 @@ private struct MenuContent: View {
             }
         }
         .padding(14)
-        .frame(width: 320)
+        .frame(width: 350)
+    }
+}
+
+private struct PictureView: View {
+    @ObservedObject var controls = ScreenControlAgent.shared
+    var body: some View {
+        Form {
+            Section {
+                ForEach(ScreenSetting.allCases, id: \.self) { s in
+                    LabeledContent(s.name) {
+                        HStack {
+                            Slider(value: Binding(get: { Double(controls.values[s] ?? s.defaultValue) },
+                                                  set: { controls.set(s, Int($0.rounded())) }),
+                                   in: Double(s.range.lowerBound)...Double(s.range.upperBound))
+                                .accessibilityLabel(s.name)
+                            Text(controls.ready ? "\(controls.values[s] ?? 0)" : "–").monospacedDigit().frame(width: 32, alignment: .trailing)
+                        }
+                    }
+                }
+                HStack {
+                    if !controls.status.isEmpty { Text(controls.status).font(.caption).foregroundStyle(.secondary) }
+                    Spacer()
+                    Button("Restore Defaults") { controls.restoreDefaults() }
+                }
+            }
+            .disabled(!controls.ready)
+            if DisplayRotation.available {
+                Section {
+                    Toggle("Auto rotation", isOn: $controls.autoRotate)
+                    Text("Turns the picture when you turn the Xeneon Edge.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 420)
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear { controls.windowOpened() }
+        .onDisappear { controls.windowClosed() }
     }
 }
 
@@ -337,7 +385,7 @@ private struct BridgeUpdateRow: View {
                 Button("Update to \(BridgeUpdater.bundledVersion ?? "")") { bridge.start() }.disabled(bridge.busy)
                 Spacer()
             }
-            Text("Touch pauses, then the Xeneon Edge asks you to hold five fingers still for 3 seconds. That confirms the update in person.")
+            Text("Touch pauses, then the Xeneon Edge asks you to hold several fingers still for 3 seconds. That confirms the update in person.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         if bridge.state != .idle { Text(bridge.state.message).font(.caption).foregroundStyle(.secondary) }

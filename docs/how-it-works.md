@@ -16,6 +16,27 @@ The Xeneon Edge is two devices on one USB-C port, behind an internal USB hub (`1
 
 The scaler (picture) is separate. Video arrives over USB-C (DisplayPort alt mode) or HDMI.
 
+### Picture settings and position
+
+The Corsair device takes 64-byte HID reports (usage page `FF1B`, usage `91`, report ID 1): `01 <command> 00 00 00 00 <data>`,
+rest 0. Recorded from iCUE with a USB analyzer:
+
+| Request | Data | Reply data (from byte 6) |
+| --- | --- | --- |
+| `09` version | | Firmware version, as text |
+| `0E` read settings | | Brightness, backlight, contrast, red, green, blue |
+| `0F` write | `02 00` backlight, `02 01` contrast, `02 02` brightness (0–100); `03 01` red, `03 02` green, `03 03` blue (0–255); then the value | `0F` again in byte 2, group in byte 6, value in byte 8 |
+| `11` position | | `00`, then 0 normal, 1 left end up, 2 upside down, 3 right end up |
+
+- It also sends the position report by itself when it's turned, but not when it starts.
+- Auto rotation in iCUE is software: it reads the position and turns the picture in Windows. The apps do the same.
+- iCUE's **Restore to Default** sends `0F` with `FF 00 00`. That interrupts the picture and brought the placeholder EDID back,
+  so the apps write the six default values instead (50, 95, 50, 151, 127, 139).
+- The bridge offers the same interface to the computer. It only passes these requests, with values in range, because any
+  program can write to it.
+- macOS has no public call to turn a display. The Mac app uses the private `MonitorPanel` framework, and hides the option if
+  it's missing.
+
 ### HDMI placeholder EDID
 
 After the Xeneon Edge loses power, its HDMI input comes up with a placeholder EDID (vendor `4F2E` "SYN", product

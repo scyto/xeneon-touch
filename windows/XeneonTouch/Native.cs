@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace XeneonTouch;
 
@@ -75,6 +76,33 @@ static class Native
             && type == DEVPROP_TYPE_FILETIME ? DateTime.FromFileTimeUtc(time) : null;
     }
 
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    static extern int CM_Get_Device_Interface_List_SizeW(out uint length, in Guid guid, string? device, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    static extern int CM_Get_Device_Interface_ListW(in Guid guid, string? device, [Out] char[] list, uint length, uint flags);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+    public static readonly Guid HidInterface = new("4d1e55b2-f16f-11cf-88cb-001111000030");
+
+    /// <summary>The paths of the connected devices that have this interface.</summary>
+    public static string[] InterfacePaths(Guid type)
+    {
+        if (CM_Get_Device_Interface_List_SizeW(out uint length, type, null, 0) != 0) return [];
+        var list = new char[length];
+        return CM_Get_Device_Interface_ListW(type, null, list, length, 0) == 0 ? new string(list).Split('\0', StringSplitOptions.RemoveEmptyEntries) : [];
+    }
+
+    /// <summary>
+    /// Opens a device for asynchronous use. Not readWrite: only to ask what it is. Shared with other programs, except a serial
+    /// port: Windows only opens those for one program.
+    /// </summary>
+    public static SafeFileHandle OpenDevice(string path, bool readWrite, bool shared = true)
+    {
+        const uint GENERIC_READ_WRITE = 0xC0000000, SHARE_READ_WRITE = 3, OPEN_EXISTING = 3, FILE_FLAG_OVERLAPPED = 0x40000000;
+        return CreateFileW(path, readWrite ? GENERIC_READ_WRITE : 0, shared ? SHARE_READ_WRITE : 0, IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, IntPtr.Zero);
+    }
+
     const uint RIDI_DEVICENAME = 0x20000007;
     const uint EDD_GET_DEVICE_INTERFACE_NAME = 1;
 
@@ -123,7 +151,7 @@ static class Native
         return best;
     }
 
-    const uint DM_POSITION = 0x20, DM_BITSPERPEL = 0x40000, DM_PELSWIDTH = 0x80000, DM_PELSHEIGHT = 0x100000, DM_DISPLAYFREQUENCY = 0x400000;
+    const uint DM_POSITION = 0x20, DM_DISPLAYORIENTATION = 0x80, DM_BITSPERPEL = 0x40000, DM_PELSWIDTH = 0x80000, DM_PELSHEIGHT = 0x100000, DM_DISPLAYFREQUENCY = 0x400000;
     const uint CDS_UPDATEREGISTRY = 1, CDS_SET_PRIMARY = 0x10, CDS_NORESET = 0x10000000;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "ChangeDisplaySettingsExW")]
@@ -146,6 +174,29 @@ static class Native
 
     public static Point? Position(MonitorInfo monitor) => Mode(monitor.Device, ENUM_CURRENT_SETTINGS) is { } m ? new(m.X, m.Y) : null;
 
+    /// <summary>
+    /// A monitor's place on the desktop, asked from Windows now. WinForms' Screen keeps a list that can be out of date after a
+    /// display change.
+    /// </summary>
+    public static Rectangle? Bounds(MonitorInfo monitor)
+    {
+        var info = new MONITORINFOEX { Size = Marshal.SizeOf<MONITORINFOEX>() };
+        return GetMonitorInfoW(monitor.Handle, ref info) ? Rectangle.FromLTRB(info.Monitor.Left, info.Monitor.Top, info.Monitor.Right, info.Monitor.Bottom) : null;
+    }
+
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out RECT rect);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    /// <summary>Where a window really is, whatever its form thinks.</summary>
+    public static Rectangle WindowBounds(IntPtr window) =>
+        GetWindowRect(window, out var r) ? Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom) : Rectangle.Empty;
+
+    /// <summary>Moves a window, above all others.</summary>
+    public static void Place(IntPtr window, Rectangle to) => SetWindowPos(window, -1, to.X, to.Y, to.Width, to.Height, 0);
+
+    /// <summary>How Windows turns the picture: 0 to 3 quarter turns.</summary>
+    public static int Orientation(MonitorInfo monitor) => (int)(Mode(monitor.Device, ENUM_CURRENT_SETTINGS)?.Orientation ?? 0);
+
     public static bool IsNative(MonitorInfo monitor) =>
         Mode(monitor.Device, ENUM_CURRENT_SETTINGS) is { Orientation: 0 or 2, Width: NativeWidth, Height: NativeHeight }
         or { Orientation: 1 or 3, Width: NativeHeight, Height: NativeWidth };
@@ -164,6 +215,17 @@ static class Native
         if (result == 0) result = ApplyDisplaySettings(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
         Log.Write($"set {mode.Width} x {mode.Height} at {mode.Frequency} Hz: result {result}");
         return result == 0;
+    }
+
+    /// <summary>Turns the picture to match how the Xeneon Edge stands (Windows' orientations have the same numbers as its positions).</summary>
+    public static void Rotate(MonitorInfo monitor, int position)
+    {
+        if (Mode(monitor.Device, ENUM_CURRENT_SETTINGS) is not { } mode || mode.Orientation == position) return;
+        if ((mode.Orientation + position) % 2 != 0) (mode.Width, mode.Height) = (mode.Height, mode.Width);
+        mode.Orientation = (uint)position;
+        mode.Fields = DM_DISPLAYORIENTATION | DM_PELSWIDTH | DM_PELSHEIGHT;
+        int result = ChangeDisplaySettingsExW(monitor.Device, ref mode, IntPtr.Zero, CDS_UPDATEREGISTRY, IntPtr.Zero);
+        Log.Write($"picture turned to {position * 90} degrees: result {result}");
     }
 
     public static Snapshot TakeSnapshot()

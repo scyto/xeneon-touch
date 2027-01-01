@@ -106,5 +106,36 @@ check((try? UF2.pages(uf2Block(0x1000_0000, flags: 0x2001))) == nil, "not-main-f
 check((try? UF2.pages(Data(count: 513))) == nil, "size not a multiple of 512")
 check((try? UF2.pages(uf2Block(0x10FF_FF80))) == nil, "page running past the end of flash")
 
+// Screen controls: requests and reports as in the USB recording of iCUE
+func report(_ start: [UInt8]) -> [UInt8] { start + [UInt8](repeating: 0, count: 64 - start.count) }
+let defaults = Dictionary(uniqueKeysWithValues: ScreenSetting.allCases.map { ($0, $0.defaultValue) })
+check(ControlRequest.readSettings.bytes == report([1, 0x0E]), "read settings")
+check(ControlRequest.readPosition.bytes == report([1, 0x11]), "read position")
+check(ControlRequest.write(.backlight, 60).bytes == report([1, 0x0F, 0, 0, 0, 0, 2, 0, 60]), "write backlight")
+check(ControlRequest.write(.contrast, 50).bytes == report([1, 0x0F, 0, 0, 0, 0, 2, 1, 50]), "write contrast")
+check(ControlRequest.write(.brightness, 50).bytes == report([1, 0x0F, 0, 0, 0, 0, 2, 2, 50]), "write brightness")
+check(ControlRequest.write(.red, 151).bytes == report([1, 0x0F, 0, 0, 0, 0, 3, 1, 151]), "write red")
+check(ControlRequest.write(.blue, 999).bytes[8] == 255, "clamped")
+check(ControlRequest.write(.backlight, 0).bytes[8] == 10, "never too dark to see")
+check(ControlReport(report([1, 0x0E, 0, 0, 0, 0x1D, 50, 95, 50, 151, 127, 139])) == .settings(defaults), "settings reply")
+check(ControlReport(report([1, 0x0E, 0, 0, 0, 0x1D, 200, 95, 50, 151, 127, 139])) == nil, "setting out of range")
+check(ControlReport([1, 0x0E]) == nil, "short report")
+check(ControlReport(report([1, 0x11, 0, 0, 0, 2, 0, 3])) == .position(3), "position")
+check(ControlReport(report([1, 0x11, 0, 0, 0, 2, 0, 4])) == nil, "unknown position")
+let written = ControlReport(report([1, 0x0F, 0x0F, 0, 0, 2, 2, 1, 60]))!
+check(ControlRequest.write(.backlight, 60).isAnswered(by: written), "write answered")
+check(!ControlRequest.write(.backlight, 61).isAnswered(by: written), "another value")
+check(!ControlRequest.write(.red, 60).isAnswered(by: written), "another group")
+
+var q = ControlQueue()
+q.add(.write(.red, 1))
+check(q.next() == .write(.red, 1), "first value at once")
+for v in 2...90 { q.add(.write(.red, v)) }
+q.add(.readSettings); q.add(.readSettings)
+check(q.next() == nil, "one request at a time")
+q.finish(); check(q.next() == .write(.red, 90), "only the newest value")
+q.finish(); check(q.next() == .readSettings, "reads after writes")
+q.finish(); check(q.next() == nil, "same read once")
+
 print("app logic: \(failures == 0 ? "ok" : "FAILED")")
 exit(failures == 0 ? 0 : 1)

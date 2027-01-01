@@ -12,7 +12,8 @@ if [ -n "${1:-}" ] && base=$(git merge-base "$1" HEAD 2>/dev/null); then
       '') ;;
       windows/* | docs/edid/*) windows=true ;;      # the app contains the EDID
       docs/* | *.md | THIRD_PARTY_NOTICES.txt) ;;
-      App/* | Driver/* | bridge/* | display/* | tests/* | tools/* | project.yml) mac=true ;;
+      bridge/*) mac=true windows=true ;;            # both apps contain the firmware
+      App/* | Driver/* | display/* | tests/* | tools/* | project.yml) mac=true ;;
       *) mac=true windows=true ;;                   # Shared, scripts, workflows, and anything new
     esac
   done <<< "$files"

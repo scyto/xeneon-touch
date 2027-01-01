@@ -7,8 +7,13 @@
 // USB devices
 #define XT_BRIDGE_VID            0x1209   // Pico bridge (pid.codes)
 #define XT_BRIDGE_PID            0x5854
+// The bridge's USB device version (bcdDevice). From this one on, an update is confirmed with four fingers, before it with five.
+#define XT_BRIDGE_REVISION       0x0102
+#define XT_UPDATE_FINGERS        4
 #define XT_CONTROLLER_VID        0x27C0   // Xeneon Edge touch controller ("wch.cn TouchScreen")
 #define XT_CONTROLLER_PID        0x0859
+#define XT_CORSAIR_VID           0x1B1C   // Xeneon Edge control device (picture settings, position)
+#define XT_CORSAIR_PID           0x1D0D
 
 // Display (EDID vendor/product as CoreGraphics reports them)
 #define XT_DISPLAY_VENDOR        0x0E58   // Xeneon Edge
@@ -35,6 +40,21 @@
 
 // WindowServer drops touch identifiers >= 30 ("MAX_PATH_COUNT")
 #define XT_MAX_TOUCH_IDENTIFIER  29
+
+// Picture settings and position (Corsair device, or the bridge's copy of its interface). Requests and replies are 64
+// bytes: report ID, command, four bytes, data from XT_CTL_DATA, the rest 0. Never send any other command: the reset iCUE
+// uses for "Restore to Default" (XT_CTL_WRITE with data FF 00 00) interrupts the picture and can bring the placeholder EDID.
+#define XT_CTL_USAGE_PAGE        0xFF1B
+#define XT_CTL_USAGE             0x91
+#define XT_CTL_REPORT_ID         0x01
+#define XT_CTL_REPORT_LEN        64
+#define XT_CTL_DATA              6
+#define XT_CTL_VERSION           0x09     // reply data: firmware version, as text
+#define XT_CTL_SETTINGS          0x0E     // reply data: brightness, backlight, contrast, red, green, blue
+#define XT_CTL_WRITE             0x0F     // data: group, setting, value; the reply has XT_CTL_WRITE again in byte 2
+#define XT_CTL_POSITION          0x11     // reply data: 0, position; also sent unasked when the Xeneon Edge is turned
+#define XT_CTL_GROUP_PICTURE     0x02     // settings 0 backlight, 1 contrast, 2 brightness: 0-100
+#define XT_CTL_GROUP_COLOUR      0x03     // settings 1 red, 2 green, 3 blue: 0-255
 
 // Driver config user client
 #define XT_SELECTOR_SET_UUID     0        // structure input: 36-char UUID string (optional trailing NUL)

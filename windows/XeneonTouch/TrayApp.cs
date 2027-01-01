@@ -8,7 +8,7 @@ namespace XeneonTouch;
 sealed class TrayApp : ApplicationContext
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunValue = "XeneonTouch";
-    const string SettingsKey = @"Software\XeneonTouch", AlwaysOnValue = "AlwaysOn", CorrectEdidValue = "CorrectEdid", StartValue = "StartAtSignIn";
+    const string SettingsKey = @"Software\XeneonTouch", AlwaysOnValue = "AlwaysOn", CorrectEdidValue = "CorrectEdid", AutoRotateValue = "AutoRotate", StartValue = "StartAtSignIn";
     public const string ExitEvent = @"Local\XeneonTouch.Exit";          // set by a newer copy that wants to replace this one
     const int PollMs = 1000;
     const int CorrectTries = 2;                                         // resets for the real EDID alone, until it comes back
@@ -16,12 +16,13 @@ sealed class TrayApp : ApplicationContext
     const int LayoutPolls = 10;                                         // a layout that stays this long is the user's, so save it
     const int WrongMonitorPolls = 12;                                   // touch goes elsewhere for a moment when the display reconnects
     const int StrangerPolls = 60;                                       // a placeholder this long without touch isn't the Xeneon Edge
+    const int PositionPolls = 10;
     static readonly TimeSpan OverrideWait = TimeSpan.FromSeconds(5);    // for an override to show; without it, reset the input
 
     readonly NotifyIcon tray;
     readonly System.Windows.Forms.Timer timer = new() { Interval = PollMs };
     readonly ToolStripMenuItem pictureLine = new() { Enabled = false }, touchLine = new() { Enabled = false };
-    readonly ToolStripMenuItem turnOnItem, setupItem, removeItem, mapItem, recoverItem, alwaysOnItem, correctEdidItem, startItem, exitItem;
+    readonly ToolStripMenuItem bridgeItem, turnOnItem, setupItem, removeItem, mapItem, recoverItem, alwaysOnItem, correctEdidItem, autoRotateItem, startItem, exitItem;
     readonly Icon ok = DrawIcon(Color.FromArgb(0x3D, 0xB8, 0x6A)), attention = DrawIcon(Color.Orange), off = DrawIcon(Color.Gray);
     readonly SynchronizationContext ui;
     readonly EventWaitHandle exitEvent = new(false, EventResetMode.AutoReset, ExitEvent);
@@ -37,11 +38,20 @@ sealed class TrayApp : ApplicationContext
     int offPolls, turnOnTries, layoutPolls, wrongMonitorPolls, strangerPolls, applyTries, overrideTries, modeTries, correctTries;
     DateTime nextApply;
     Action? balloonClick;
+    PictureWindow? pictureWindow;
+    TouchTest? touchTest;
+    bool bridgeUpdating;
+    ControlConnection? controls;   // open while the picture window or auto rotation needs it
+    int? position, turnedTo;       // how the Xeneon Edge stands, and the position the picture was last turned to
+    int positionPolls;
+    bool askingPosition;
+    string controlNote = "", rotationNote = "";   // the last ones logged, so what repeats is logged once
 
     public TrayApp()
     {
         ui = new WindowsFormsSynchronizationContext();
         SynchronizationContext.SetSynchronizationContext(ui);   // the first Poll runs before the message loop does
+        bridgeItem = new("", null, (_, _) => UpdateBridge());
         turnOnItem = new("Turn on the Xeneon Edge", null, (_, _) => TurnOn());
         setupItem = new("Set up (asks for an administrator)", null, (_, _) => SetUp());
         removeItem = new("Remove", null, (_, _) => Remove());
@@ -52,16 +62,21 @@ sealed class TrayApp : ApplicationContext
         {
             ToolTipText = "Resets the HDMI input to bring the real EDID back, even when the resolution is right. iCUE needs it for widgets. The screen goes black once.",
         };
+        autoRotateItem = new("Auto rotation", null, (_, _) => { AutoRotate = !AutoRotate; Log.Write($"auto rotation {(AutoRotate ? "on" : "off")}"); turnedTo = null; rotationNote = ""; Poll(); })
+        {
+            ToolTipText = "Turns the picture when you turn the Xeneon Edge. While iCUE is running on the Xeneon Edge's own USB cable, it's left to iCUE.",
+        };
         startItem = new("Start at sign-in", null, (_, _) => StartAtSignIn = !StartAtSignIn);
         exitItem = new("Exit", null, (_, _) => ExitThread());
         var menu = new ContextMenuStrip();
         menu.Items.AddRange([
             new ToolStripMenuItem($"Xeneon Touch {Log.Version}") { Enabled = false }, pictureLine, touchLine,
-            new ToolStripSeparator(), turnOnItem, setupItem, mapItem, recoverItem,
-            new ToolStripSeparator(), alwaysOnItem, correctEdidItem, startItem,
+            new ToolStripSeparator(), new ToolStripMenuItem("Picture…", null, (_, _) => ShowPicture()),
+            new ToolStripMenuItem("Test touch…", null, (_, _) => TestTouch()), bridgeItem, turnOnItem, setupItem, mapItem, recoverItem,
+            new ToolStripSeparator(), alwaysOnItem, correctEdidItem, autoRotateItem, startItem,
             new ToolStripMenuItem("Open log", null, (_, _) => Process.Start(new ProcessStartInfo(Log.File) { UseShellExecute = true })),
             removeItem, exitItem]);
-        menu.Opening += (_, _) => { Poll(); startItem.Checked = StartAtSignIn; alwaysOnItem.Checked = AlwaysOn; correctEdidItem.Checked = CorrectEdid; };
+        menu.Opening += (_, _) => { Poll(); startItem.Checked = StartAtSignIn; alwaysOnItem.Checked = AlwaysOn; correctEdidItem.Checked = CorrectEdid; autoRotateItem.Checked = AutoRotate; };
 
         tray = new() { ContextMenuStrip = menu, Icon = off, Text = "Xeneon Touch", Visible = true };
         tray.BalloonTipClicked += (_, _) => balloonClick?.Invoke();
@@ -70,7 +85,7 @@ sealed class TrayApp : ApplicationContext
         setUp = Admin.IsSetUp();
         if (setUp) ClearRunKey();
         SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
-        exitWait = ThreadPool.RegisterWaitForSingleObject(exitEvent, (_, _) => ui.Post(_ => { if (!recovering && !busy) ExitThread(); }, null), null, Timeout.Infinite, false);
+        exitWait = ThreadPool.RegisterWaitForSingleObject(exitEvent, (_, _) => ui.Post(_ => { if (!recovering && !busy && !bridgeUpdating) ExitThread(); }, null), null, Timeout.Infinite, false);
         timer.Tick += (_, _) => Poll();
         timer.Start();
         Poll();
@@ -89,7 +104,7 @@ sealed class TrayApp : ApplicationContext
 
         var state = $"picture {picture}, touch {target}";
         if (state != lastState) Log.Write(lastState = state);
-        if (xeneon != null && xeneon.Path != xeneonPath) { xeneonPath = xeneon.Path; placedSet = ""; applyTries = overrideTries = modeTries = 0; }
+        if (xeneon != null && xeneon.Path != xeneonPath) { xeneonPath = xeneon.Path; placedSet = ""; turnedTo = null; applyTries = overrideTries = modeTries = 0; }
         if (picture is Picture.Absent or Picture.Off or Picture.Unsure) { xeneonPath = ""; recoveryFailed = false; }
 
         switch (picture)
@@ -113,6 +128,8 @@ sealed class TrayApp : ApplicationContext
                 Recover(asked: CorrectEdid);
                 break;
         }
+
+        FollowPosition(xeneon);
 
         // For the next time the placeholder shows on this output.
         if (xeneon != null && target != TouchTarget.NoTouch && setUp && overrideTries < 3 && DateTime.UtcNow >= nextApply && Admin.LacksOverride(Logic.Connector(xeneon.Path)))
@@ -139,6 +156,68 @@ sealed class TrayApp : ApplicationContext
             Balloon("Touch goes to the wrong monitor", "Click here to map it to the Xeneon Edge. Windows will ask for an administrator.", MapTouchElevated);
 
         Show();
+    }
+
+    /// <summary>
+    /// Turns the picture when the Xeneon Edge is turned. Only when its position changes, so a rotation the user picks in Windows
+    /// stays. It reports a turn by itself; asking now and then covers a report that got lost.
+    /// </summary>
+    async void FollowPosition(MonitorInfo? xeneon)
+    {
+        if (!AutoRotate)
+        {
+            if (pictureWindow == null) { controls?.Dispose(); controls = null; }
+            return;
+        }
+        void Note(string text) { if (text != rotationNote) Log.Write("auto rotation: " + (rotationNote = text)); }
+        var (connection, problem) = Controls();
+        if (connection is not { } c) { position = null; Note("waiting: " + problem); return; }
+        if (positionPolls++ % PositionPolls == 0 || position == null)
+        {
+            if (askingPosition) return;
+            askingPosition = true;
+            await c.AskPosition();
+            askingPosition = false;
+        }
+        if (position is not { } now) { Note("waiting: the Xeneon Edge hasn't said how it stands"); return; }
+        if (now == turnedTo) return;
+        if (recovering || xeneon == null || picture is not (Picture.Real or Picture.Overridden)) { Note($"position {now}, waiting for the display"); return; }
+        if (!c.ThroughBridge && ICueRuns()) { Note($"position {now}, left to iCUE"); return; }
+        turnedTo = now;
+        Note($"position {now}, picture was at {Native.Orientation(xeneon)}");
+        Native.Rotate(xeneon, now);
+    }
+
+    /// <summary>iCUE turns the picture itself, but it can't see the Xeneon Edge through the bridge.</summary>
+    static bool ICueRuns()
+    {
+        var found = Process.GetProcessesByName("iCUE");
+        foreach (var p in found) p.Dispose();
+        return found.Length > 0;
+    }
+
+    /// <summary>The connection to the Xeneon Edge's controls, opened if needed, or why there is none.</summary>
+    (ControlConnection? Connection, string Problem) Controls()
+    {
+        if (controls is { Open: true }) return (controls, "");
+        position = null;
+        (controls, var problem) = ControlDevice.Open();
+        void Note(string text) { if (text != controlNote) Log.Write("screen controls: " + (controlNote = text)); }
+        Note(controls == null ? problem : controls.ThroughBridge ? $"open through the bridge ({Bridge.Version})" : "open");
+        if (controls != null) controls.Note += Note;
+        if (controls != null) controls.Position += p => { if (position != p) Log.Write($"position {position = p}"); };
+        return (controls, problem);
+    }
+
+    void ShowPicture()
+    {
+        if (pictureWindow == null)
+        {
+            pictureWindow = new(Controls) { Icon = ok };
+            pictureWindow.FormClosed += (_, _) => pictureWindow = null;
+            pictureWindow.Show();
+        }
+        pictureWindow.Activate();
     }
 
     /// <summary>
@@ -214,12 +293,54 @@ sealed class TrayApp : ApplicationContext
         setupItem.Enabled = removeItem.Enabled = !busy && !recovering;
         mapItem.Enabled = good && target == TouchTarget.OtherMonitor && !busy;
         recoverItem.Enabled = picture is Picture.Placeholder or Picture.Overridden or Picture.Unsure && !recovering;
-        exitItem.Enabled = !recovering;   // stopping a recovery halfway could leave the Xeneon Edge on its USB-C input
+        var bridge = Bridge.Version;
+        bridgeItem.Visible = Logic.BridgeUpdateAvailable(bridge, Bridge.BundledVersion) || bridgeUpdating;
+        bridgeItem.Enabled = !bridgeUpdating && !recovering;
+        bridgeItem.Text = $"Update the bridge's firmware to {Bridge.BundledVersion}…";
+        exitItem.Enabled = !recovering && !bridgeUpdating;   // stopping a recovery halfway could leave the Xeneon Edge on its USB-C input
 
         bool bad = recovering || picture is Picture.Placeholder or Picture.Off or Picture.Unsure || (good && target == TouchTarget.OtherMonitor);
         tray.Icon = bad ? attention : good ? ok : off;
         var tip = $"Xeneon Touch\n{pictureLine.Text}\n{touchLine.Text}";
         tray.Text = tip.Length > 127 ? tip[..127] : tip;
+    }
+
+    /// <summary>The Xeneon Edge's place on the desktop, or the main display's if Windows isn't using it.</summary>
+    static (Rectangle Bounds, int Orientation) XeneonScreen()
+    {
+        var s = Native.TakeSnapshot();
+        // Unsure: a placeholder that may be it is a better guess than the main display.
+        var known = Admin.KnownConnectors();
+        var xeneon = Logic.Xeneon(s, known) ?? Logic.FindUnsure(s, known);
+        if (xeneon != null && Native.Bounds(xeneon) is { } bounds) return (bounds, Native.Orientation(xeneon));
+        Log.Write($"no Xeneon Edge on the desktop to show a window on (monitors: {string.Join(", ", s.Monitors.Select(m => Logic.PnpId(m.Path)))}, touch: {s.Touch.Count})");
+        return (Screen.PrimaryScreen!.Bounds, 0);
+    }
+
+    void TestTouch()
+    {
+        if (touchTest == null)
+        {
+            touchTest = new(XeneonScreen);
+            touchTest.FormClosed += (_, _) => touchTest = null;
+            touchTest.Show();
+        }
+        touchTest.Activate();
+    }
+
+    async void UpdateBridge()
+    {
+        if (bridgeUpdating || MessageBox.Show($"Update the bridge's firmware? Touch pauses, then the Xeneon Edge asks you to hold {Bridge.Fingers} fingers still on it for 3 seconds. That confirms the update in person.",
+                "Xeneon Touch", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+        bridgeUpdating = true;
+        touchTest?.Close();
+        string? problem;
+        try { problem = await new BridgeUpdate(XeneonScreen().Bounds).Run(); }
+        catch (Exception e) { Log.Write("bridge update: " + e); problem = "It didn't work. The log has the details."; }
+        bridgeUpdating = false;
+        if (problem != null) Log.Write("bridge update: " + problem);
+        Balloon(problem == null ? "Bridge updated" : "The bridge wasn't updated", problem ?? $"It now has firmware {Bridge.BundledVersion}.");
+        Poll();
     }
 
     async void Recover(bool asked)
@@ -303,6 +424,13 @@ sealed class TrayApp : ApplicationContext
         set { using var key = Registry.CurrentUser.CreateSubKey(SettingsKey); key.SetValue(CorrectEdidValue, value ? 1 : 0); }
     }
 
+    /// <summary>Turn the picture when the Xeneon Edge is turned. Off unless the user turns it on.</summary>
+    static bool AutoRotate
+    {
+        get { using var key = Registry.CurrentUser.OpenSubKey(SettingsKey); return key?.GetValue(AutoRotateValue) is 1; }
+        set { using var key = Registry.CurrentUser.CreateSubKey(SettingsKey); key.SetValue(AutoRotateValue, value ? 1 : 0); }
+    }
+
     /// <summary>Turn the Xeneon Edge on whenever Windows leaves it out of the desktop, without asking.</summary>
     static bool AlwaysOn
     {
@@ -347,6 +475,9 @@ sealed class TrayApp : ApplicationContext
             exitWait.Unregister(null);
             exitEvent.Dispose();
             timer.Dispose();
+            pictureWindow?.Dispose();
+            touchTest?.Dispose();
+            controls?.Dispose();
             tray.Visible = false;
             tray.Dispose();
         }
