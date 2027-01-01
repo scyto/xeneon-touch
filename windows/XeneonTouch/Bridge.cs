@@ -140,9 +140,21 @@ sealed class BridgeUpdate(Rectangle screen)
     const string ByHand = "Unplug it and plug it in again. If it still doesn't work, install the firmware by hand (see bridge/README.md).";
 }
 
-/// <summary>Fills the Xeneon Edge while the bridge waits for the hold. Touch is paused then, so Cancel is for the mouse.</summary>
-sealed class HoldPrompt : Form
+/// <summary>A window that fills one monitor. As a tool window, PowerToys FancyZones doesn't move it to the monitor in use.</summary>
+class FullScreenForm : Form
 {
+    protected override CreateParams CreateParams
+    {
+        get { const int WS_EX_TOOLWINDOW = 0x80; var p = base.CreateParams; p.ExStyle |= WS_EX_TOOLWINDOW; return p; }
+    }
+}
+
+/// <summary>Fills the Xeneon Edge while the bridge waits for the hold. Touch is paused then, so Cancel is for the mouse.</summary>
+sealed class HoldPrompt : FullScreenForm
+{
+    readonly Rectangle screen;
+    bool moved;
+
     readonly Label title = new() { AutoSize = true, Anchor = AnchorStyles.None, ForeColor = Color.White, Font = new("Segoe UI", 26, FontStyle.Bold) };
     readonly Label detail = new() { AutoSize = true, Anchor = AnchorStyles.None, ForeColor = Color.LightGray, Font = new("Segoe UI", 15), Margin = new(3, 12, 3, 12) };
     readonly Button cancel = new() { Text = "Cancel", AutoSize = true, Anchor = AnchorStyles.None, BackColor = SystemColors.Control };
@@ -150,6 +162,7 @@ sealed class HoldPrompt : Form
 
     public HoldPrompt(Rectangle screen)
     {
+        this.screen = screen;
         (FormBorderStyle, StartPosition, Bounds, TopMost, ShowInTaskbar, BackColor) = (FormBorderStyle.None, FormStartPosition.Manual, screen, true, false, Color.Black);
         var stack = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
         stack.ColumnStyles.Add(new(SizeType.Percent, 100));
@@ -159,14 +172,15 @@ sealed class HoldPrompt : Form
         stack.Controls.Add(cancel, 0, 3);
         Controls.Add(stack);
         cancel.Click += (_, _) => Cancelled = true;
-        // Again, past the form's own idea of where it is: a monitor with another scale can move or resize a new window.
-        Shown += (_, _) =>
-        {
-            var before = Native.WindowBounds(Handle);
-            Native.Place(Handle, screen);
-            Log.Write($"bridge update: prompt wanted at {screen}, opened at {before}, now at {Native.WindowBounds(Handle)}");
-        };
     }
 
-    public void Say(string text, string more, bool canCancel) => (title.Text, detail.Text, cancel.Visible) = (text, more, canCancel);
+    /// <summary>Called every 250 ms while the update runs, so it also puts the prompt back if something moved it.</summary>
+    public void Say(string text, string more, bool canCancel)
+    {
+        (title.Text, detail.Text, cancel.Visible) = (text, more, canCancel);
+        if (Native.WindowBounds(Handle) is var now && now == screen) return;
+        Native.Place(Handle, screen);
+        if (!moved) Log.Write($"bridge update: the prompt was at {now}, moved back to {screen}");
+        moved = true;
+    }
 }

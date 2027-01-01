@@ -8,7 +8,7 @@ namespace XeneonTouch;
 /// Fills the Xeneon Edge and shows every finger. Rings: what the touch controller reports, read as raw input. Crosshairs: where
 /// Windows puts those touches. If the rings follow the fingers and the crosshairs don't, touch is mapped to the wrong monitor.
 /// </summary>
-sealed class TouchTest : Form
+sealed class TouchTest : FullScreenForm
 {
     [StructLayout(LayoutKind.Sequential)] struct RAWINPUTDEVICE { public ushort UsagePage, Usage; public uint Flags; public IntPtr Window; }
     [StructLayout(LayoutKind.Sequential)] struct RAWINPUTHEADER { public uint Type, Size; public IntPtr Device, Param; }
