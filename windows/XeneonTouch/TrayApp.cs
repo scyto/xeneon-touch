@@ -45,6 +45,7 @@ sealed class TrayApp : ApplicationContext
     int? position, turnedTo;       // how the Xeneon Edge stands, and the position the picture was last turned to
     int positionPolls;
     bool askingPosition;
+    string controlNote = "", rotationNote = "";   // the last ones logged, so what repeats is logged once
 
     public TrayApp()
     {
@@ -61,7 +62,7 @@ sealed class TrayApp : ApplicationContext
         {
             ToolTipText = "Resets the HDMI input to bring the real EDID back, even when the resolution is right. iCUE needs it for widgets. The screen goes black once.",
         };
-        autoRotateItem = new("Auto rotation", null, (_, _) => { AutoRotate = !AutoRotate; turnedTo = null; Poll(); })
+        autoRotateItem = new("Auto rotation", null, (_, _) => { AutoRotate = !AutoRotate; Log.Write($"auto rotation {(AutoRotate ? "on" : "off")}"); turnedTo = null; rotationNote = ""; Poll(); })
         {
             ToolTipText = "Turns the picture when you turn the Xeneon Edge. While iCUE is running on the Xeneon Edge's own USB cable, it's left to iCUE.",
         };
@@ -168,7 +169,9 @@ sealed class TrayApp : ApplicationContext
             if (pictureWindow == null) { controls?.Dispose(); controls = null; }
             return;
         }
-        if (Controls().Connection is not { } c) { position = null; return; }
+        void Note(string text) { if (text != rotationNote) Log.Write("auto rotation: " + (rotationNote = text)); }
+        var (connection, problem) = Controls();
+        if (connection is not { } c) { position = null; Note("waiting: " + problem); return; }
         if (positionPolls++ % PositionPolls == 0 || position == null)
         {
             if (askingPosition) return;
@@ -176,9 +179,12 @@ sealed class TrayApp : ApplicationContext
             await c.AskPosition();
             askingPosition = false;
         }
-        if (position is not { } now || now == turnedTo || recovering || xeneon == null || picture is not (Picture.Real or Picture.Overridden)) return;
-        if (!c.ThroughBridge && ICueRuns()) return;
+        if (position is not { } now) { Note("waiting: the Xeneon Edge hasn't said how it stands"); return; }
+        if (now == turnedTo) return;
+        if (recovering || xeneon == null || picture is not (Picture.Real or Picture.Overridden)) { Note($"position {now}, waiting for the display"); return; }
+        if (!c.ThroughBridge && ICueRuns()) { Note($"position {now}, left to iCUE"); return; }
         turnedTo = now;
+        Note($"position {now}, picture was at {Native.Orientation(xeneon)}");
         Native.Rotate(xeneon, now);
     }
 
@@ -196,6 +202,9 @@ sealed class TrayApp : ApplicationContext
         if (controls is { Open: true }) return (controls, "");
         position = null;
         (controls, var problem) = ControlDevice.Open();
+        void Note(string text) { if (text != controlNote) Log.Write("screen controls: " + (controlNote = text)); }
+        Note(controls == null ? problem : controls.ThroughBridge ? $"open through the bridge ({Bridge.Version})" : "open");
+        if (controls != null) controls.Note += Note;
         if (controls != null) controls.Position += p => { if (position != p) Log.Write($"position {position = p}"); };
         return (controls, problem);
     }

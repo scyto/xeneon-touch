@@ -113,13 +113,13 @@ public class ScreenControlsTests
     {
         var sent = new List<(Setting, int)>();
         var first = new TaskCompletionSource<bool>();
-        var finished = new TaskCompletionSource<bool>();
-        var sender = new SettingSender((s, v) => { sent.Add((s, v)); return sent.Count == 1 ? first.Task : Task.FromResult(true); }, finished.SetResult);
+        var finished = new TaskCompletionSource<(bool Ok, string Changes)>();
+        var sender = new SettingSender((s, v) => { sent.Add((s, v)); return sent.Count == 1 ? first.Task : Task.FromResult(true); }, (ok, changes) => finished.SetResult((ok, changes)));
         sender.Set(Setting.Red, 1);
         for (int v = 2; v <= 90; v++) sender.Set(Setting.Red, v);
         sender.Set(Setting.Blue, 7);
         first.SetResult(true);
-        Assert.True(await finished.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal((true, "Red 90, Blue 7"), await finished.Task.WaitAsync(TimeSpan.FromSeconds(3)));
         Assert.Equal([(Setting.Red, 1), (Setting.Red, 90), (Setting.Blue, 7)], sent);
     }
 }

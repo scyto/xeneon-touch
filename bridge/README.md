@@ -48,7 +48,9 @@ status: digitizer up, ... 0x0D 1872, other 0, fwd 1872, drop 0, failed 0, ghost-
 | `failed` | USB transfer errors, retried automatically |
 | `ghost-lifts` | Times the board lifted fingers after the controller went silent mid-touch |
 | `mouse` / `re-switch` | Controller fell back to mouse mode / times the board switched it back |
-| `controls up` 4/4 | Control device found; requests sent to it / reports from it |
+
+A second line counts the picture and position requests: `asked` by the computer, `sent` to the Xeneon Edge (the bridge asks for
+the position once itself), `acked` by it, its `replies` (also sent when it's turned), and those `returned` to the computer.
 
 The Mac app's Update button sends `UPDATE` instead: the same hold, but the bootloader shows no drive and the app installs over its PICOBOOT interface.
 

@@ -2,6 +2,8 @@ import AppKit
 import IOKit.hid
 import os
 
+private let log = Logger(subsystem: "com.alexbal.XeneonTouch", category: "controls")
+
 // Reads and changes the Xeneon Edge's picture settings, and turns the picture when the Xeneon Edge is turned. Talks to its
 // control device, or the bridge's copy of it. Everything runs on the main thread except the USB writes, which can block.
 final class ScreenControlAgent: ObservableObject {
@@ -13,6 +15,7 @@ final class ScreenControlAgent: ObservableObject {
     @Published var autoRotate = UserDefaults.standard.bool(forKey: "AutoRotate") {
         didSet {
             UserDefaults.standard.set(autoRotate, forKey: "AutoRotate")
+            log.notice("auto rotation \(self.autoRotate ? "on" : "off", privacy: .public)")
             turnedTo = nil
             refresh()
         }
@@ -46,7 +49,10 @@ final class ScreenControlAgent: ObservableObject {
     }
 
     // One setting at a time, not iCUE's reset: that interrupts the picture and can bring the placeholder EDID back.
-    func restoreDefaults() { for s in ScreenSetting.allCases { set(s, s.defaultValue) } }
+    func restoreDefaults() {
+        log.notice("restore defaults")
+        for s in ScreenSetting.allCases { set(s, s.defaultValue) }
+    }
 
     // MARK: - Device
 
@@ -75,7 +81,7 @@ final class ScreenControlAgent: ObservableObject {
         }, me)
         IOHIDManagerScheduleWithRunLoop(m, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
         let r = IOHIDManagerOpen(m, 0)
-        if r != kIOReturnSuccess { os_log("screen controls: open failed 0x%x", r) }
+        if r != kIOReturnSuccess { log.error("open failed \(r, privacy: .public)") }
         manager = m
     }
 
@@ -85,6 +91,7 @@ final class ScreenControlAgent: ObservableObject {
         let new = corsair ?? devices.first
         guard new != device else { return }
         device = new
+        log.notice("\(new == nil ? "disconnected" : corsair != nil ? "connected" : "connected through the bridge", privacy: .public)")
         timeout?.cancel()
         queue.clear()
         position = nil
@@ -119,14 +126,21 @@ final class ScreenControlAgent: ObservableObject {
         usb.async {
             let bytes = request.bytes
             let r = IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, CFIndex(bytes[0]), bytes, bytes.count)
-            if r != kIOReturnSuccess { os_log("screen controls: request 0x%x failed 0x%x", Int(bytes[1]), r) }
+            if r != kIOReturnSuccess { log.error("sending \(String(describing: request), privacy: .public) failed \(r, privacy: .public)") }
         }
     }
 
     private func received(_ report: ControlReport) {
-        if case let .position(p) = report { position = p; followPosition() }
+        if case let .position(p) = report {
+            if p != position { log.notice("position \(p, privacy: .public)") }
+            position = p
+            followPosition()
+        }
         guard let current = queue.current, current.isAnswered(by: report) else { return }
+        // A slider sends many values: only the one it stops at.
+        if case .write = current, !queue.hasWrites { log.notice("\(String(describing: current), privacy: .public) confirmed") }
         if case let .settings(v) = report {
+            log.notice("read \(ScreenSetting.allCases.map { "\($0.name) \(v[$0] ?? -1)" }.joined(separator: ", "), privacy: .public)")
             values = v.reduce(into: [:]) { $0[$1.key] = $1.key.clamp($1.value) }
             ready = true
             status = ""
@@ -141,6 +155,7 @@ final class ScreenControlAgent: ObservableObject {
 
     private func failed(_ request: ControlRequest) {
         guard queue.current == request else { return }
+        log.error("no answer to \(String(describing: request), privacy: .public)")
         queue.finish()
         if request != .readPosition {
             // Read the settings again, so the sliders show what the Xeneon Edge has.
@@ -173,7 +188,7 @@ final class ScreenControlAgent: ObservableObject {
         turnedTo = position
         guard Int(CGDisplayRotation(display)) != position * 90 else { return }
         let ok = DisplayRotation.set(display, degrees: position * 90)
-        os_log("turning the picture to %d degrees: %{public}@", position * 90, ok ? "asked" : "failed")
+        log.notice("turning the picture to \(position * 90, privacy: .public) degrees: \(ok ? "asked" : "failed", privacy: .public)")
     }
 }
 

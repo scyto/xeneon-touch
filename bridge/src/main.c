@@ -35,7 +35,7 @@ typedef struct {
 } report_msg_t;
 
 typedef struct {
-    char text[200];
+    char text[160];
 } log_msg_t;
 
 typedef struct {
@@ -142,7 +142,8 @@ static int mode_sets;
 static uint8_t dig_addr, dig_idx = 0xff;
 static uint8_t mouse_addr, mouse_idx = 0xff;
 static uint8_t control_addr, control_idx = 0xff;   // the Corsair device
-static volatile uint32_t count_control_out, count_control_in;
+// Requests from the computer, sent to the device, acknowledged by it; reports from the device, passed to the computer.
+static volatile uint32_t count_control_asked, count_control_out, count_control_acked, count_control_in, count_control_back;
 static volatile bool reswitch_requested;
 static absolute_time_t last_reswitch;
 static volatile uint32_t count_mouse, count_reswitch;
@@ -349,6 +350,14 @@ void tuh_hid_report_received_cb(uint8_t daddr, uint8_t idx, const uint8_t *repor
 
 static volatile uint32_t count_failed;
 
+// Also called when sending failed, then with nothing sent.
+void tuh_hid_report_sent_cb(uint8_t daddr, uint8_t idx, const uint8_t *report, uint16_t len)
+{
+    if (daddr != control_addr || idx != control_idx) return;
+    if (len) count_control_acked++;
+    else blog("screen control request 0x%02x failed\r\n", report[1]);
+}
+
 
 void tuh_hid_report_failed_cb(uint8_t daddr, uint8_t idx, xfer_result_t result)
 {
@@ -386,7 +395,7 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_
         uint16_t at = report_id ? 1 : 0;
         if (report_type != HID_REPORT_TYPE_OUTPUT || bufsize + at > sizeof in.data) return;
         memcpy(in.data + at, buffer, bufsize);
-        if (control_request(in.data, (uint16_t)(bufsize + at), out.data)) queue_try_add(&control_out_q, &out);
+        if (control_request(in.data, (uint16_t)(bufsize + at), out.data)) { count_control_asked++; queue_try_add(&control_out_q, &out); }
         else blog("screen control request 0x%02x refused\r\n", in.data[1]);
         return;
     }
@@ -468,7 +477,7 @@ int main(void)
 
         control_msg_t reply;
         if (tud_hid_n_ready(1) && queue_try_remove(&control_in_q, &reply))
-            tud_hid_n_report(1, reply.data[0], reply.data + 1, sizeof reply.data - 1);
+            count_control_back += tud_hid_n_report(1, reply.data[0], reply.data + 1, sizeof reply.data - 1);
 
         log_msg_t m;
         bool wrote = false;
@@ -492,13 +501,16 @@ int main(void)
                 while (true) tight_loop_contents();
             }
             failed_before = failed_now;
-            blog("status %s: digitizer %s, lines GP%d/%d=%d%d, 0x0D %lu, other %lu, fwd %lu, drop %lu, failed %lu, ghost-lifts %lu, mouse %lu, re-switch %lu, controls %s %lu/%lu\r\n",
+            if (!tud_cdc_connected()) continue;   // nobody reads it: keep the log's room for what happened
+            blog("status %s: digitizer %s, lines GP%d/%d=%d%d, 0x0D %lu, other %lu, fwd %lu, drop %lu, failed %lu, ghost-lifts %lu, mouse %lu, re-switch %lu\r\n",
                  BRIDGE_VERSION, dig_idx != 0xff ? "up" : "down", BRIDGE_HOST_DP_PIN, BRIDGE_HOST_DP_PIN + 1,
                  gpio_get(BRIDGE_HOST_DP_PIN), gpio_get(BRIDGE_HOST_DP_PIN + 1), (unsigned long)count_0d, (unsigned long)count_other,
                  (unsigned long)count_forwarded, (unsigned long)count_dropped,
                  (unsigned long)count_failed, (unsigned long)count_ghost,
-                 (unsigned long)count_mouse, (unsigned long)count_reswitch,
-                 control_idx != 0xff ? "up" : "down", (unsigned long)count_control_out, (unsigned long)count_control_in);
+                 (unsigned long)count_mouse, (unsigned long)count_reswitch);
+            blog("screen controls %s: asked %lu, sent %lu, acked %lu, replies %lu, returned %lu\r\n",
+                 control_idx != 0xff ? "up" : "down", (unsigned long)count_control_asked, (unsigned long)count_control_out,
+                 (unsigned long)count_control_acked, (unsigned long)count_control_in, (unsigned long)count_control_back);
         }
         if (wrote) tud_cdc_write_flush();
     }

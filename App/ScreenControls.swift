@@ -103,6 +103,7 @@ struct ControlQueue {
         return current
     }
 
+    var hasWrites: Bool { !writes.isEmpty }
     mutating func finish() { current = nil }
     mutating func clear() { self = ControlQueue() }
 }

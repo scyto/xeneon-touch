@@ -40,7 +40,7 @@ sealed class PictureWindow : Form
             rows[s] = (slider, value);
         }
         // One setting at a time, not iCUE's reset: that interrupts the picture and can bring the wrong EDID back.
-        restore.Click += (_, _) => { foreach (var s in ControlProtocol.All) { rows[s].Slider.Value = ControlProtocol.Default(s); sender.Set(s, ControlProtocol.Default(s)); } };
+        restore.Click += (_, _) => { Log.Write("screen controls: restore defaults"); foreach (var s in ControlProtocol.All) { rows[s].Slider.Value = ControlProtocol.Default(s); sender.Set(s, ControlProtocol.Default(s)); } };
         grid.Controls.Add(status);
         grid.SetColumnSpan(status, 3);
         grid.Controls.Add(restore);
@@ -67,6 +67,7 @@ sealed class PictureWindow : Form
         reading = true;
         connection = null;
         var (found, problem) = connect();
+        var start = DateTime.UtcNow;
         if (found == null) Ready(false, problem);
         else if (await found.ReadSettings() is not { } settings) { if (!IsDisposed) Ready(false, "The Xeneon Edge isn't answering. Trying again…"); }
         else if (!IsDisposed)
@@ -80,15 +81,16 @@ sealed class PictureWindow : Form
             }
             showing = false;
             connection = found;
+            Log.Write($"screen controls: read {string.Join(", ", ControlProtocol.All.Select(s => $"{s} {settings[(int)s]}"))} in {(DateTime.UtcNow - start).TotalSeconds:F1} s");
             Ready(true, "");
         }
         reading = false;
     }
 
-    void Sent(bool ok)
+    void Sent(bool ok, string changes)
     {
+        Log.Write($"screen controls: set {changes}: {(ok ? "confirmed" : "the last one wasn't confirmed")}");
         if (IsDisposed || ok) return;
-        Log.Write("screen controls: no answer to a change");
         connection = null;   // read the settings again, so the sliders show what the Xeneon Edge has
         Ready(false, "The Xeneon Edge didn't take the change. Reading the settings…");
     }

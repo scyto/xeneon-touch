@@ -92,6 +92,9 @@ Details, manual updates and the serial log: [bridge/README.md](../bridge/README.
 
 ## Troubleshooting
 
+The app logs picture settings and auto rotation to the system log:
+`log show --last 10m --predicate 'subsystem == "com.alexbal.XeneonTouch"'`
+
 | Symptom | Fix |
 | --- | --- |
 | Touch moves the pointer on the main display | Feature flag missing or driver not installed. Check Settings › Status. |

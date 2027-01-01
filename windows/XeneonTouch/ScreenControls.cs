@@ -86,6 +86,8 @@ sealed class ControlConnection : IDisposable
 
     /// <summary>The position, whenever a report gives it.</summary>
     public event Action<int>? Position;
+    /// <summary>For the log: a request without an answer, and why listening ended.</summary>
+    public event Action<string>? Note;
     public bool Open => !closed.IsCancellationRequested;
     public bool ThroughBridge { get; }
 
@@ -107,13 +109,14 @@ sealed class ControlConnection : IDisposable
                 if (waiting is { } w && w.Matches(report)) w.Answer.TrySetResult(report);
             }
         }
-        catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException or UnauthorizedAccessException) { }
+        catch (Exception e) { if (Open) Note?.Invoke("listening ended: " + e.Message); }
         Dispose();   // unplugged
     }
 
     /// <summary>The answer, or null when none came: the Xeneon Edge isn't there or isn't ready, or it was unplugged.</summary>
     async Task<byte[]?> Ask(byte[] request, Func<byte[], bool> matches, TimeSpan limit)
     {
+        var step = "waiting for its turn";
         try
         {
             await turn.WaitAsync(closed.Token);
@@ -123,12 +126,18 @@ sealed class ControlConnection : IDisposable
                 time.CancelAfter(limit);
                 var answer = new TaskCompletionSource<byte[]>();
                 waiting = (matches, answer);
+                step = "sending";
                 await stream.WriteAsync(request, time.Token);
+                step = "waiting for the answer";
                 return await answer.Task.WaitAsync(time.Token);
             }
             finally { waiting = null; turn.Release(); }
         }
-        catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException or UnauthorizedAccessException) { return null; }
+        catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException or UnauthorizedAccessException)
+        {
+            if (Open) Note?.Invoke($"request {request[1]:X2} failed while {step}: {e.Message}");
+            return null;
+        }
     }
 
     /// <summary>All settings, or null. The answer usually takes under a second, but has taken 4.5 s.</summary>
@@ -153,8 +162,11 @@ sealed class ControlConnection : IDisposable
     }
 }
 
-/// <summary>Sends the newest value of each setting, one at a time, so a moving slider never builds up a queue.</summary>
-sealed class SettingSender(Func<Setting, int, Task<bool>> write, Action<bool> done)
+/// <summary>
+/// Sends the newest value of each setting, one at a time, so a moving slider never builds up a queue. Calls done when there's
+/// nothing left, with the last value of each setting that changed, for the log.
+/// </summary>
+sealed class SettingSender(Func<Setting, int, Task<bool>> write, Action<bool, string> done)
 {
     static readonly TimeSpan Gap = TimeSpan.FromMilliseconds(50);   // as fast as iCUE sends them
     readonly SortedDictionary<Setting, int> pending = [];
@@ -166,15 +178,17 @@ sealed class SettingSender(Func<Setting, int, Task<bool>> write, Action<bool> do
         if (running) return;
         running = true;
         bool ok = true;
+        var sent = new SortedDictionary<Setting, int>();
         while (ok && pending.Count > 0)
         {
             var (next, newest) = pending.First();
             pending.Remove(next);
+            sent[next] = newest;
             ok = await write(next, newest);
             await Task.Delay(Gap);
         }
         pending.Clear();
         running = false;
-        done(ok);
+        done(ok, string.Join(", ", sent.Select(x => $"{x.Key} {x.Value}")));
     }
 }
