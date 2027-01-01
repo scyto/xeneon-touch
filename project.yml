@@ -9,6 +9,8 @@ settings:
     CODE_SIGN_STYLE: Automatic
     # Version stamping: scripts/build-app.sh and CI pass real values (see scripts/version.sh).
     XT_VERSION: dev-local
+    XT_DRIVER_VERSION: dev-local
+    XT_DRIVER_NUMBER: "1"
     MARKETING_VERSION: "0.0.0"
     CURRENT_PROJECT_VERSION: "1"
     HEADER_SEARCH_PATHS: $(SRCROOT)/Shared
@@ -29,6 +31,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.alexbal.XeneonTouch
         CODE_SIGN_ENTITLEMENTS: App/XeneonTouchApp.entitlements
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: App/Info.plist   # what Xcode can't generate
         INFOPLIST_KEY_LSUIElement: YES
         INFOPLIST_KEY_CFBundleDisplayName: Xeneon Touch
         ENABLE_HARDENED_RUNTIME: YES

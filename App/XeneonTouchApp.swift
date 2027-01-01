@@ -12,8 +12,9 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
     // Version bundled in this app, to compare with what's active.
     static let bundledDext = Bundle(url: Bundle.main.bundleURL.appendingPathComponent("Contents/Library/SystemExtensions/\(driverID).dext"))
     static let bundledVersion = bundledDext?.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-    // Release label stamped at build time: v1.2.3 on main, dev-<sha> on dev.
-    static let appLabel = bundledDext?.object(forInfoDictionaryKey: "XeneonVersion") as? String ?? "dev-local"
+    // Labels stamped at build time: v1.2.3 on main, dev-<sha> on dev. The driver's names the last commit that changed it.
+    static let bundledLabel = bundledDext?.object(forInfoDictionaryKey: "XeneonVersion") as? String ?? "dev-local"
+    static let appLabel = Bundle.main.object(forInfoDictionaryKey: "XeneonVersion") as? String ?? "dev-local"
 
     func refreshInstalled() {
         let r = OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: driverID, queue: .main)
@@ -42,7 +43,7 @@ final class Installer: NSObject, ObservableObject, OSSystemExtensionRequestDeleg
         case .install: installed = "Not installed."
         case .approve: installed = "Waiting for your approval in System Settings › General › Login Items & Extensions › Driver Extensions."
         case .restart: installed = Self.restartMessage
-        case .update: installed = "\(label) installed. Update to \(Self.appLabel) is ready."
+        case .update: installed = "\(label) installed. Update to \(Self.bundledLabel) is ready."
         case .replug: installed = "\(label) installed but not loaded yet. Click Reconnect."
         case .none: installed = "\(label), up to date."
         }
