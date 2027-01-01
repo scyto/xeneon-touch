@@ -7,8 +7,10 @@
 // USB devices
 #define XT_BRIDGE_VID            0x1209   // Pico bridge (pid.codes)
 #define XT_BRIDGE_PID            0x5854
-// The bridge's USB device version (bcdDevice). From this one on, an update is confirmed with four fingers, before it with five.
+// The bridge's USB device version (bcdDevice) from which an update is confirmed with four fingers; before it with five.
 #define XT_BRIDGE_REVISION       0x0102
+// From this one on, bcdDevice is a build number, and the higher one is newer (see scripts/version.sh).
+#define XT_BRIDGE_FIRST_BUILD    0x1000
 #define XT_UPDATE_FINGERS        4
 #define XT_CONTROLLER_VID        0x27C0   // Xeneon Edge touch controller ("wch.cn TouchScreen")
 #define XT_CONTROLLER_PID        0x0859

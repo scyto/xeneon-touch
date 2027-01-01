@@ -34,14 +34,20 @@ check(overallHealth(recovery: .recovered(at: Date()), xeneonPresent: true, place
 check(overallHealth(recovery: .idle, xeneonPresent: true, placeholder: false, configured: true, touch: .waitingForDisplay) == .attention, "touch waiting")
 
 // Bridge update
-check(bridgeUpdateAvailable(installed: "v0.2.2", bundled: "v0.2.3"), "older release")
-check(!bridgeUpdateAvailable(installed: "v0.2.3", bundled: "v0.2.3"), "same release")
-check(!bridgeUpdateAvailable(installed: "v0.3.0", bundled: "v0.2.9"), "bridge newer than the app's")
-check(bridgeUpdateAvailable(installed: "v0.2.10", bundled: "v0.10.0"), "numeric, not text, comparison")
-check(bridgeUpdateAvailable(installed: "dev-1234567", bundled: "dev-89abcde"), "dev builds differ")
-check(bridgeUpdateAvailable(installed: "v0.2.3", bundled: "dev-89abcde"), "dev app, release bridge")
-check(!bridgeUpdateAvailable(installed: nil, bundled: "v0.2.3"), "no bridge")
-check(!bridgeUpdateAvailable(installed: "v0.2.3", bundled: nil), "no bundled firmware")
+func offer(_ installed: String?, _ a: Int, _ bundled: String?, _ b: Int) -> BridgeOffer {
+    bridgeOffer(installed: installed.map { BridgeFirmware(label: $0, build: a) }, bundled: bundled.map { BridgeFirmware(label: $0, build: b) })
+}
+check(offer("v0.2.2", 5000, "v0.2.3", 5000) == .update, "older release")
+check(offer("v0.2.3", 5000, "v0.2.3", 5000) == .none, "same release")
+check(offer("v0.3.0", 5000, "v0.2.9", 6000) == .bridgeIsNewer, "bridge newer than the app's")
+check(offer("v0.2.10", 5000, "v0.10.0", 5000) == .update, "numeric, not text, comparison")
+check(offer("dev-1234567", 5000, "dev-89abcde", 5001) == .update, "older dev build")
+check(offer("dev-1234567", 5000, "dev-89abcde", 5000) == .update, "dev builds of the same hour")
+check(offer("dev-1234567", 5001, "dev-89abcde", 5000) == .bridgeIsNewer, "newer dev build")
+check(offer("dev-751cd59", 0x0102, "dev-89abcde", 5000) == .update, "before build numbers")
+check(offer("v0.3.0", 5001, "dev-89abcde", 5000) == .bridgeIsNewer, "release newer than the dev app's")
+check(offer(nil, 0, "v0.2.3", 5000) == .none, "no bridge")
+check(offer("v0.2.3", 5000, nil, 0) == .none, "no bundled firmware")
 
 // Menu bar icon
 check(menuHealth(.ok, driverNeedsAction: false, touchSupportOff: false, bridgeNeedsAttention: false, dockElsewhere: false) == .ok, "all fine")
@@ -100,8 +106,8 @@ check(controllerName(fromRegistryPath: "IOService:/AppleARMPE/arm-io@10F00000/Ap
 check(controllerName(fromRegistryPath: "IOService:/AppleARMPE/arm-io@10F00000/AppleSoCIO/dispext0-expert@B23AC058/x") == nil, "not a controller node")
 
 // More bridge update and UF2 cases
-check(bridgeUpdateAvailable(installed: "v0.2.9", bundled: "v0.2.10"), "v0.2.10 newer than v0.2.9")
-check(!bridgeUpdateAvailable(installed: "v0.2.10", bundled: "v0.2.9"), "v0.2.9 older than v0.2.10")
+check(offer("v0.2.9", 0, "v0.2.10", 0) == .update, "v0.2.10 newer than v0.2.9")
+check(offer("v0.2.10", 0, "v0.2.9", 0) == .bridgeIsNewer, "v0.2.9 older than v0.2.10")
 check((try? UF2.pages(uf2Block(0x1000_0000, flags: 0x2001))) == nil, "not-main-flash block only: no pages")
 check((try? UF2.pages(Data(count: 513))) == nil, "size not a multiple of 512")
 check((try? UF2.pages(uf2Block(0x10FF_FF80))) == nil, "page running past the end of flash")

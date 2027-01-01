@@ -18,7 +18,7 @@ final class XeneonAgent: ObservableObject {
     @Published private(set) var health: Health = .off
     @Published private(set) var featureFlagOn = TouchFeatureFlag.enabled
     @Published private(set) var runningDriver: String?
-    @Published private(set) var bridgeFirmware: String?
+    @Published private(set) var bridgeFirmware: BridgeFirmware?
     @Published private(set) var startAtLogin = SMAppService.mainApp.status == .enabled
     @Published private(set) var loginItemError = ""
 

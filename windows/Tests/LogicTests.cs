@@ -28,6 +28,7 @@ public class LogicTests
         }
         Assert.Equal(Ids.BridgeUsb, Usb("BRIDGE"));
         Assert.Equal(Ids.BridgeRevision, Get("XT_BRIDGE_REVISION"));
+        Assert.Equal(Ids.BridgeFirstBuild, Get("XT_BRIDGE_FIRST_BUILD"));
         Assert.Equal(Ids.ControllerUsb, Usb("CONTROLLER"));
         Assert.Equal(Ids.CorsairUsb, Usb("CORSAIR"));
         Assert.Equal(Ids.Display, Pnp("DISPLAY"));
@@ -35,16 +36,20 @@ public class LogicTests
     }
 
     [Theory]
-    [InlineData("v0.2.9", "v0.2.10", true)]
-    [InlineData("V0.2.10", "v0.2.10", false)]
-    [InlineData("v0.2.10", "v0.2.9", false)]
-    [InlineData("DEV-0A9E3B2", "dev-0a9e3b2", false)]
-    [InlineData("dev-0a9e3b2", "dev-1111111", true)]
-    [InlineData("v0.2.10", "dev-1111111", true)]
-    [InlineData(null, "v0.2.10", false)]
-    [InlineData("v0.2.10", null, false)]
-    public void Bridge_update_is_offered(string? installed, string? bundled, bool offered) =>
-        Assert.Equal(offered, Logic.BridgeUpdateAvailable(installed, bundled));
+    [InlineData("v0.2.9", 5000, "v0.2.10", 5000, true)]
+    [InlineData("V0.2.10", 5000, "v0.2.10", 5000, false)]
+    [InlineData("v0.2.10", 5000, "v0.2.9", 6000, false)]
+    [InlineData("DEV-0A9E3B2", 5000, "dev-0a9e3b2", 5000, false)]
+    [InlineData("dev-0a9e3b2", 5000, "dev-1111111", 5001, true)]
+    [InlineData("dev-0a9e3b2", 5000, "dev-1111111", 5000, true)]
+    [InlineData("dev-0a9e3b2", 5001, "dev-1111111", 5000, false)]
+    [InlineData("v0.3.0", 5001, "dev-1111111", 5000, false)]
+    [InlineData("v0.2.10", 0x0100, "dev-1111111", 5000, true)]
+    [InlineData("dev-751cd59", 0x0102, "dev-1111111", 5000, true)]
+    [InlineData(null, 0, "v0.2.10", 5000, false)]
+    [InlineData("v0.2.10", 5000, null, 0, false)]
+    public void Bridge_update_is_offered(string? installed, int installedBuild, string? bundled, int bundledBuild, bool offered) =>
+        Assert.Equal(offered, Logic.BridgeUpdateAvailable(installed, installedBuild, bundled, bundledBuild));
 
     [Fact]
     public void Bridge_version_is_its_serial_number() =>

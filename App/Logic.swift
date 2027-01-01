@@ -98,18 +98,25 @@ func installStep(entries: [ExtensionEntry], bundledVersion: String, runningLabel
     return (.none, label)
 }
 
-// Whether to offer the bundled bridge firmware as an update. Release labels (v1.2.3) compare by version; anything
-// else (dev-<sha>) is offered when it differs. A bundle without firmware, or a bridge that doesn't report a
-// version, never offers one.
-func bridgeUpdateAvailable(installed: String?, bundled: String?) -> Bool {
-    guard let installed, let bundled, !installed.isEmpty, !bundled.isEmpty, installed != bundled else { return false }
+// Whether the bundled bridge firmware is an update for the connected bridge, or the bridge's is newer. Release labels
+// (v1.2.3) compare by version, anything else (dev-<sha>) by build number. Firmware from before build numbers is older; two
+// builds of the same hour are offered. A bundle without firmware, or a bridge that doesn't report a version, offers none.
+enum BridgeOffer { case none, update, bridgeIsNewer }
+
+struct BridgeFirmware: Equatable {
+    let label: String
+    let build: Int   // the bridge's USB device version
+}
+
+func bridgeOffer(installed: BridgeFirmware?, bundled: BridgeFirmware?) -> BridgeOffer {
+    guard let installed, let bundled, !installed.label.isEmpty, !bundled.label.isEmpty, installed.label != bundled.label else { return .none }
     func release(_ s: String) -> [Int]? {
         guard s.hasPrefix("v") else { return nil }
         let parts = s.dropFirst().split(separator: ".").map { Int($0) }
         return parts.count == 3 && !parts.contains(nil) ? parts.map { $0! } : nil
     }
-    if let a = release(installed), let b = release(bundled) { return a.lexicographicallyPrecedes(b) }
-    return true
+    if let a = release(installed.label), let b = release(bundled.label) { return a.lexicographicallyPrecedes(b) ? .update : .bridgeIsNewer }
+    return installed.build < Int(XT_BRIDGE_FIRST_BUILD) || installed.build <= bundled.build ? .update : .bridgeIsNewer
 }
 
 // The menu bar icon's state: the worst of the status rows. Off (grey) only when nothing is connected and nothing else
