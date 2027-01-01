@@ -143,5 +143,22 @@ q.finish(); check(q.next() == .write(.red, 90), "only the newest value")
 q.finish(); check(q.next() == .readSettings, "reads after writes")
 q.finish(); check(q.next() == nil, "same read once")
 
+// Update check
+func release(_ tag: String, _ asset: String, draft: Bool = false) -> String { #"{"tag_name":"\#(tag)","draft":\#(draft),"assets":[{"name":"\#(asset)"}]}"# }
+func newestRelease(_ releases: String...) -> String? { try! Updates.newestRelease(Data("[\(releases.joined(separator: ","))]".utf8)) }
+check(newestRelease(release("v0.2.9", "XeneonTouch-0.2.9.zip"), release("v0.2.10", "XeneonTouch-0.2.10.zip")) == "v0.2.10", "newest release by number")
+check(newestRelease(release("v0.3.0", "XeneonTouch-Windows-v0.3.0.zip")) == nil, "release without the Mac app")
+check(newestRelease(release("v0.3.0", "XeneonTouch-0.3.0.zip", draft: true), release("dev-build", "XeneonTouch-dev-1a2b3c4.zip")) == nil, "drafts don't count")
+func build(_ name: String, branch: String = "dev", from: Int = 1, _ digit: String) -> String {
+    #"{"name":"\#(name)","workflow_run":{"repository_id":1,"head_repository_id":\#(from),"head_branch":"\#(branch)","head_sha":"\#(String(repeating: digit, count: 40))"}}"#
+}
+func newestDev(_ builds: String...) -> String? { try! Updates.newestDevCommit(Data(#"{"artifacts":[\#(builds.joined(separator: ","))]}"#.utf8)) }
+check(newestDev(build("firmware", "a"), build("app", branch: "v0.3.0", "b"), build("app", from: 2, "c"), build("app", "d"), build("app", "e"))
+      == String(repeating: "d", count: 40), "dev's newest Mac build")
+check(newestDev() == nil, "no builds")
+check(Updates.gitRef("dev-1a2b3c4-dirty") == "1a2b3c4" && Updates.gitRef("v0.2.10") == "v0.2.10", "what to compare")
+check(try! Updates.hasCommit(Data(#"{"status":"behind"}"#.utf8)) && !Updates.hasCommit(Data(#"{"status":"ahead"}"#.utf8)), "comparison")
+check(releaseVersion("v1.2") == nil && releaseVersion("v1..2.3") == nil && releaseVersion("dev-1a2b3c4") == nil, "not a release")
+
 print("app logic: \(failures == 0 ? "ok" : "FAILED")")
 exit(failures == 0 ? 0 : 1)

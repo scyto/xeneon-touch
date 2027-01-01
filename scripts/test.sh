@@ -15,6 +15,6 @@ if [ "$what" != swift ]; then
   "$out/control"
 fi
 if [ "$what" != c ]; then
-  swiftc -import-objc-header Shared/XeneonProtocol.h App/Logic.swift App/UF2.swift App/ScreenControls.swift tests/swift/main.swift -o "$out/app"
+  swiftc -import-objc-header Shared/XeneonProtocol.h App/Logic.swift App/Updates.swift App/UF2.swift App/ScreenControls.swift tests/swift/main.swift -o "$out/app"
   "$out/app"
 fi

@@ -110,12 +110,7 @@ struct BridgeFirmware: Equatable {
 
 func bridgeOffer(installed: BridgeFirmware?, bundled: BridgeFirmware?) -> BridgeOffer {
     guard let installed, let bundled, !installed.label.isEmpty, !bundled.label.isEmpty, installed.label != bundled.label else { return .none }
-    func release(_ s: String) -> [Int]? {
-        guard s.hasPrefix("v") else { return nil }
-        let parts = s.dropFirst().split(separator: ".").map { Int($0) }
-        return parts.count == 3 && !parts.contains(nil) ? parts.map { $0! } : nil
-    }
-    if let a = release(installed.label), let b = release(bundled.label) { return a.lexicographicallyPrecedes(b) ? .update : .bridgeIsNewer }
+    if let a = releaseVersion(installed.label), let b = releaseVersion(bundled.label) { return a.lexicographicallyPrecedes(b) ? .update : .bridgeIsNewer }
     return installed.build < Int(XT_BRIDGE_FIRST_BUILD) || installed.build <= bundled.build ? .update : .bridgeIsNewer
 }
 

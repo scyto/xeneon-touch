@@ -45,6 +45,9 @@ To build: [Mac](docs/mac.md#build), [Windows](docs/windows.md#build), [bridge](b
 Both apps, the driver and the bridge show the label in their menu or log. `scripts/version.sh` computes it; the Windows
 build follows the same rule.
 
+To test the apps' update check with dev builds, click the version in the menu five times. The app then looks for the newest build
+of `dev` instead of a release. Only maintainers can download it. Five more clicks switch back.
+
 ## Contributing
 
 Branch from `dev` and open pull requests against `dev`. `main` only takes pull requests from `dev` for

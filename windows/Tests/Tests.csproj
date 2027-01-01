@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="../XeneonTouch/Logic.cs" />
     <Compile Include="../XeneonTouch/Layout.cs" />
+    <Compile Include="../XeneonTouch/Updates.cs" />
     <Compile Include="../XeneonTouch/ScreenControls.cs" />
     <None Include="../../Shared/XeneonProtocol.h" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/edid/xeneon-edge-hdmi.hex" CopyToOutputDirectory="PreserveNewest" />

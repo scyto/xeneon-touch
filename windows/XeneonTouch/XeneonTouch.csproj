@@ -43,7 +43,14 @@
     <Exec Command="git diff --quiet HEAD --" IgnoreExitCode="true" StandardOutputImportance="low">
       <Output TaskParameter="ExitCode" PropertyName="_XtDirty" />
     </Exec>
+    <!-- The file version is the last release, which the update check compares with (version.sh marketing) -->
+    <Exec Command="git describe --tags --abbrev=0 --match v*" ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_XtLast" />
+      <Output TaskParameter="ExitCode" PropertyName="_XtLastExit" />
+    </Exec>
     <PropertyGroup>
+      <FileVersion>0.0.0</FileVersion>
+      <FileVersion Condition="'$(_XtLastExit)' == '0'">$(_XtLast.TrimStart('v'))</FileVersion>
       <InformationalVersion>dev-$(_XtSha)</InformationalVersion>
       <InformationalVersion Condition="'$(_XtTagExit)' == '0'">$(_XtTag)</InformationalVersion>
       <InformationalVersion Condition="'$(_XtDirty)' != '0'">$(InformationalVersion)-dirty</InformationalVersion>
