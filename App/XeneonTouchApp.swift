@@ -283,6 +283,9 @@ private struct StatusRows: View {
             StatusRow(symbol: "dock.rectangle", color: .orange, title: "Dock",
                       detail: "The Dock is on another display.")
             Button("Bring the Dock back") { dock.bringBack() }
+        } else {
+            StatusRow(symbol: "dock.rectangle", color: dock.enabled ? .green : .secondary, title: "Dock",
+                      detail: dock.enabled ? "On the main display." : "Not kept on the main display (off in Settings).")
         }
         if bridge.busy || bridge.state != .idle {
             let ok: Bool = { if case .done = bridge.state { return true }; return false }()
@@ -296,7 +299,9 @@ private struct StatusRows: View {
             StatusRow(symbol: "exclamationmark.triangle", color: .orange, title: "macOS touch support",
                       detail: "Off. Turn it on in Settings, then restart.")
         }
-        if agent.recovery != .idle {
+        if agent.recovery == .idle {
+            StatusRow(symbol: "checkmark.circle", color: connected ? .green : .secondary, title: "HDMI recovery", detail: "Not needed.")
+        } else {
             let done = !agent.recovery.needsAttention
             StatusRow(symbol: done ? "checkmark.circle" : "arrow.triangle.2.circlepath", color: done ? .green : .orange,
                       title: "HDMI recovery", detail: agent.recovery.description)
