@@ -17,8 +17,6 @@ static class ControlDevice
     [DllImport("hid.dll")] static extern bool HidD_FreePreparsedData(IntPtr data);
     [DllImport("hid.dll")] static extern int HidP_GetCaps(IntPtr data, out HIDP_CAPS caps);
 
-    [DllImport("hid.dll", SetLastError = true)] static extern bool HidD_GetIndexedString(SafeFileHandle device, uint index, byte[] text, int length);
-
     static bool IsControl(string path)
     {
         using var handle = Native.OpenDevice(path, readWrite: false);
@@ -45,10 +43,6 @@ static class ControlDevice
             handle.Dispose();
             return (null, "Another program is using the Xeneon Edge's controls.");
         }
-        // After power-up it doesn't answer until its USB strings are read. Windows reads the ones it declares; 5 it doesn't
-        // declare, but iCUE reads it before its first request. The bridge does this itself.
-        if (!bridge.Contains(path) && !HidD_GetIndexedString(handle, 5, new byte[256], 256))
-            Log.Write($"screen controls: string 5 not read: error {Marshal.GetLastWin32Error()}");
         return (new(new FileStream(handle, FileAccess.ReadWrite, bufferSize: 0, isAsync: true), bridge.Contains(path)), "");
     }
 }

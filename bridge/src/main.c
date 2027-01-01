@@ -178,13 +178,13 @@ static bool send_to_screen(const uint8_t *request)
     return sent;
 }
 
-// After power-up the Corsair device acknowledges requests but doesn't answer them until its USB strings are read. Once it
-// answers, it goes on doing so when the bridge restarts. So ask for the position, and while no answer comes, read one
-// string at a time. 5 goes first: it's in no descriptor, and iCUE reads it just before its first request. The log says
-// what it took. Requests from the computer wait until this ends.
+// The Corsair device can get into a state where it acknowledges requests but never answers, and stay in it when the bridge
+// restarts. It was seen with firmware that asked as soon as the device appeared; reading its USB strings ended it. After a
+// power cut it answered with no string read. So wait a moment before the first request, and read strings, one at a time,
+// only while no answer comes. The log says what it took. Requests from the computer wait until this ends.
 static void prepare_screen(void)
 {
-    static const int8_t strings[] = {-1, 5, 3, 1, 2, 0};   // -1: none
+    static const int8_t strings[] = {-1, 5, 3, 1, 2, 0};   // -1: none. 5 is in no descriptor, but iCUE reads it
     static uint8_t text[255];                              // the whole string at once, never its length first
     static const uint8_t ask_position[XT_CTL_REPORT_LEN] = {XT_CTL_REPORT_ID, XT_CTL_POSITION};
     if (control_step > 0 && count_control_in != control_in_before) {
