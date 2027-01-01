@@ -48,6 +48,7 @@ status: digitizer up, ... 0x0D 1872, other 0, fwd 1872, drop 0, failed 0, ghost-
 | `failed` | USB transfer errors, retried automatically |
 | `ghost-lifts` | Times the board lifted fingers after the controller went silent mid-touch |
 | `mouse` / `re-switch` | Controller fell back to mouse mode / times the board switched it back |
+| `controls up` 4/4 | Control device found; requests sent to it / reports from it |
 
 The Mac app's Update button sends `UPDATE` instead: the same hold, but the bootloader shows no drive and the app installs over its PICOBOOT interface.
 

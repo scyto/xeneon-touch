@@ -35,7 +35,7 @@ typedef struct {
 } report_msg_t;
 
 typedef struct {
-    char text[160];
+    char text[200];
 } log_msg_t;
 
 typedef struct {
@@ -142,6 +142,7 @@ static int mode_sets;
 static uint8_t dig_addr, dig_idx = 0xff;
 static uint8_t mouse_addr, mouse_idx = 0xff;
 static uint8_t control_addr, control_idx = 0xff;   // the Corsair device
+static volatile uint32_t count_control_out, count_control_in;
 static volatile bool reswitch_requested;
 static absolute_time_t last_reswitch;
 static volatile uint32_t count_mouse, count_reswitch;
@@ -171,8 +172,9 @@ static void send_control_request(void)
 {
     control_msg_t m;
     if (control_idx != 0xff && !tuh_hid_send_ready(control_addr, control_idx)) return;
-    if (queue_try_remove(&control_out_q, &m) && control_idx != 0xff)
-        tuh_hid_send_report(control_addr, control_idx, 0, m.data, sizeof m.data);   // 0: the data has the report ID
+    if (!queue_try_remove(&control_out_q, &m) || control_idx == 0xff) return;
+    if (tuh_hid_send_report(control_addr, control_idx, 0, m.data, sizeof m.data)) count_control_out++;   // 0: the data has the report ID
+    else blog("screen control request 0x%02x not sent\r\n", m.data[1]);
 }
 
 static uint8_t contact_max = 15;
@@ -312,9 +314,10 @@ void tuh_hid_set_report_complete_cb(uint8_t daddr, uint8_t idx, uint8_t report_i
 void tuh_hid_report_received_cb(uint8_t daddr, uint8_t idx, const uint8_t *report, uint16_t len)
 {
     if (daddr == control_addr && idx == control_idx) {
-        control_msg_t m;
-        if (len == sizeof m.data && report[0] == XT_CTL_REPORT_ID) {
-            memcpy(m.data, report, sizeof m.data);
+        control_msg_t m = {{0}};
+        if (count_control_in++ < 5) blog("screen control reply 0x%02x, %u bytes\r\n", len > 1 ? report[1] : 0, len);
+        if (len > XT_CTL_DATA && len <= sizeof m.data && report[0] == XT_CTL_REPORT_ID) {
+            memcpy(m.data, report, len);
             queue_try_add(&control_in_q, &m);
         }
     } else if (len > 0 && report[0] == XT_REPORT_MULTITOUCH && idx == dig_idx) {
@@ -489,12 +492,13 @@ int main(void)
                 while (true) tight_loop_contents();
             }
             failed_before = failed_now;
-            blog("status %s: digitizer %s, lines GP%d/%d=%d%d, 0x0D %lu, other %lu, fwd %lu, drop %lu, failed %lu, ghost-lifts %lu, mouse %lu, re-switch %lu\r\n",
+            blog("status %s: digitizer %s, lines GP%d/%d=%d%d, 0x0D %lu, other %lu, fwd %lu, drop %lu, failed %lu, ghost-lifts %lu, mouse %lu, re-switch %lu, controls %s %lu/%lu\r\n",
                  BRIDGE_VERSION, dig_idx != 0xff ? "up" : "down", BRIDGE_HOST_DP_PIN, BRIDGE_HOST_DP_PIN + 1,
                  gpio_get(BRIDGE_HOST_DP_PIN), gpio_get(BRIDGE_HOST_DP_PIN + 1), (unsigned long)count_0d, (unsigned long)count_other,
                  (unsigned long)count_forwarded, (unsigned long)count_dropped,
                  (unsigned long)count_failed, (unsigned long)count_ghost,
-                 (unsigned long)count_mouse, (unsigned long)count_reswitch);
+                 (unsigned long)count_mouse, (unsigned long)count_reswitch,
+                 control_idx != 0xff ? "up" : "down", (unsigned long)count_control_out, (unsigned long)count_control_in);
         }
         if (wrote) tud_cdc_write_flush();
     }
