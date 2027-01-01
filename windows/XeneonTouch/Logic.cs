@@ -6,6 +6,7 @@ namespace XeneonTouch;
 static class Ids
 {
     public const string BridgeUsb = "VID_1209&PID_5854";
+    public const int BridgeFirstBuild = 0x1000;    // its device version from which it is a build number
     public const int BridgeRevision = 0x0102;      // its device version from which an update takes four fingers, not five
     public const string ControllerUsb = "VID_27C0&PID_0859";
     public const string CorsairUsb = "VID_1B1C&PID_1D0D";   // the Xeneon Edge's control device
@@ -124,12 +125,15 @@ static class Logic
 
     public static bool SameVersion(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Whether to offer the firmware in the app: releases (v1.2.3) when newer, other builds (dev-1234567) when different.</summary>
-    public static bool BridgeUpdateAvailable(string? installed, string? bundled)
+    /// <summary>
+    /// Whether to offer the firmware in the app: only when it's newer. Releases (v1.2.3) compare by version, others
+    /// (dev-1234567) by build number. Firmware from before build numbers is older; two builds of the same hour are offered.
+    /// </summary>
+    public static bool BridgeUpdateAvailable(string? installed, int installedBuild, string? bundled, int bundledBuild)
     {
         if (string.IsNullOrEmpty(installed) || string.IsNullOrEmpty(bundled) || SameVersion(installed, bundled)) return false;
         static Version? Release(string s) => s[0] is 'v' or 'V' && s.Count(c => c == '.') == 2 && Version.TryParse(s[1..], out var v) ? v : null;
-        return Release(installed) is not { } a || Release(bundled) is not { } b || a < b;
+        return Release(installed) is { } a && Release(bundled) is { } b ? a < b : installedBuild < Ids.BridgeFirstBuild || installedBuild <= bundledBuild;
     }
 
     /// <summary>The EDID's 128-byte blocks from a hex dump. Throws if it isn't a whole, valid EDID.</summary>

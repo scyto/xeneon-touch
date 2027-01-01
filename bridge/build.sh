@@ -24,9 +24,9 @@ fetch tinyusb https://github.com/hathach/tinyusb.git "$TINYUSB_REF"
 git -C "$DEPS/tinyusb" apply "$PWD/patches/tinyusb-skip-enum-strings.patch"
 
 export PICO_SDK_PATH="$DEPS/pico-sdk" PICO_PIO_USB_PATH="$DEPS/Pico-PIO-USB"
-VERSION=${BRIDGE_VERSION:-$(../scripts/version.sh label)}
-cmake -B build-ci -G Ninja -DPICO_TINYUSB_PATH="$DEPS/tinyusb" -DCMAKE_BUILD_TYPE=Release -DBRIDGE_VERSION="$VERSION" >/dev/null
+{ read -r VERSION; read -r BUILD; } < <(../scripts/version.sh firmware)
+cmake -B build-ci -G Ninja -DPICO_TINYUSB_PATH="$DEPS/tinyusb" -DCMAKE_BUILD_TYPE=Release -DBRIDGE_VERSION="$VERSION" -DBRIDGE_BUILD="$BUILD" >/dev/null
 ninja -C build-ci
-printf '%s\n' "$VERSION" > build-ci/xeneon_bridge.version   # bundled with the app, which offers it as an update
+printf '%s\n' "$VERSION" "$BUILD" > build-ci/xeneon_bridge.version   # bundled with the app, which offers it as an update
 cp build-ci/xeneon_bridge.uf2 "${OUT:-build-ci}/" 2>/dev/null || true
 echo "built $(pwd)/build-ci/xeneon_bridge.uf2 ($VERSION)"

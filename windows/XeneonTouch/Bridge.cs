@@ -19,7 +19,12 @@ static class Bridge
 
     /// <summary>The firmware built with this app. Null in a build without it (see XeneonTouch.csproj).</summary>
     public static byte[]? Firmware => Resource("bridge.uf2");
-    public static readonly string? BundledVersion = Resource("bridge.version") is { } v ? System.Text.Encoding.UTF8.GetString(v).Trim() : null;
+    static readonly string[] Bundled = Resource("bridge.version") is { } v ? System.Text.Encoding.UTF8.GetString(v).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) : [];
+    public static readonly string? BundledVersion = Bundled.FirstOrDefault();
+
+    /// <summary>Whether this app has newer firmware than the connected bridge.</summary>
+    public static bool UpdateAvailable => Version is { } installed &&
+        Logic.BridgeUpdateAvailable(installed, Revision ?? 0, BundledVersion, Bundled.Length > 1 && int.TryParse(Bundled[1], out int build) ? build : 0);
 
     static string? Find(Guid type) => Native.InterfacePaths(type).FirstOrDefault(p => p.Contains(Ids.BridgeUsb, StringComparison.OrdinalIgnoreCase));
 
@@ -30,7 +35,10 @@ static class Bridge
     [DllImport("hid.dll")] static extern bool HidD_GetAttributes(SafeFileHandle device, ref HIDD_ATTRIBUTES attributes);
 
     /// <summary>How many fingers the connected bridge asks for: its firmware counts them, and older firmware wants five.</summary>
-    public static string Fingers
+    public static string Fingers => Revision >= Ids.BridgeRevision ? "four" : "five";   // five is enough for either
+
+    /// <summary>The connected bridge's USB device version.</summary>
+    static int? Revision
     {
         get
         {
@@ -38,9 +46,9 @@ static class Bridge
             {
                 using var handle = Native.OpenDevice(path, readWrite: false);
                 var a = new HIDD_ATTRIBUTES { Size = (uint)Marshal.SizeOf<HIDD_ATTRIBUTES>() };
-                if (!handle.IsInvalid && HidD_GetAttributes(handle, ref a)) return a.Version >= Ids.BridgeRevision ? "four" : "five";
+                if (!handle.IsInvalid && HidD_GetAttributes(handle, ref a)) return a.Version;
             }
-            return "five";   // enough for either
+            return null;
         }
     }
 

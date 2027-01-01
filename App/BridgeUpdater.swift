@@ -37,18 +37,20 @@ final class BridgeUpdater: ObservableObject {
     var busy: Bool { switch state { case .waitingForHold, .installing, .restarting: return true; default: return false } }
 
     static let bundledFirmware = Bundle.main.url(forResource: "xeneon_bridge", withExtension: "uf2")
-    static let bundledVersion: String? = Bundle.main.url(forResource: "xeneon_bridge", withExtension: "version")
-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
+    // Its label and build number, one per line (bridge/build.sh).
+    static let bundled: BridgeFirmware? = {
+        guard let url = Bundle.main.url(forResource: "xeneon_bridge", withExtension: "version"),
+              let lines = (try? String(contentsOf: url, encoding: .utf8))?.split(whereSeparator: \.isNewline), let label = lines.first else { return nil }
+        return BridgeFirmware(label: String(label), build: lines.count > 1 ? Int(lines[1]) ?? 0 : 0)
+    }()
+    static var bundledVersion: String? { bundled?.label }
 
     // How many fingers the connected bridge asks for: its firmware counts them, and older firmware wants five. Kept for
     // when the bridge has gone to its bootloader.
     static private(set) var fingers = "four"
     static func readFingers() {
-        let s = IOKitLookup.bridgeDevice()
-        guard s != 0 else { return }
-        defer { IOObjectRelease(s) }
-        let revision = IORegistryEntryCreateCFProperty(s, "bcdDevice" as CFString, nil, 0)?.takeRetainedValue() as? Int ?? 0
-        fingers = revision >= Int(XT_BRIDGE_REVISION) ? "four" : "five"
+        guard let bridge = Versions.bridgeFirmware() else { return }
+        fingers = bridge.build >= Int(XT_BRIDGE_REVISION) ? "four" : "five"
     }
 
     private static let armSeconds = 15.0          // matches BOOT_ARM_MS in the firmware
@@ -153,7 +155,7 @@ final class BridgeUpdater: ObservableObject {
             prompt.update("Hold \(Self.fingers) fingers still on this screen for 3 seconds",
                           detail: bootloaderUp ? "Got it. Waiting for the bridge's drive…" : "Touch is paused while the bridge waits. \(left) s left.")
         case .restarting:
-            if Versions.bridgeFirmware() == version { finish(.done(version)); return }
+            if Versions.bridgeFirmware()?.label == version { finish(.done(version)); return }
             if Date().timeIntervalSince(phaseStarted) > 30 {
                 finish(.failed("The bridge didn't come back with \(version). Check it's plugged in, or copy xeneon_bridge.uf2 by hand."))
             }

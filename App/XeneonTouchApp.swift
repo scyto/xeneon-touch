@@ -120,13 +120,15 @@ enum Versions {
         return IOKitLookup.stringProperty(s, "XeneonVersion") ?? "older build (restart to load the new one)"
     }
 
-    // The bridge firmware's label, carried in its USB serial number string.
-    static func bridgeFirmware() -> String? {
+    // The bridge firmware's label, carried in its USB serial number string, and its build number.
+    static func bridgeFirmware() -> BridgeFirmware? {
         let s = IOKitLookup.bridgeDevice()
         guard s != 0 else { return nil }
         defer { IOObjectRelease(s) }
         if let port = IOKitLookup.locationID(s), port != BridgeUpdater.lastBridgePort { BridgeUpdater.lastBridgePort = port }
-        return IOKitLookup.stringProperty(s, "USB Serial Number")
+        guard let label = IOKitLookup.stringProperty(s, "USB Serial Number") else { return nil }
+        let build = IORegistryEntryCreateCFProperty(s, "bcdDevice" as CFString, nil, 0)?.takeRetainedValue() as? Int ?? 0
+        return BridgeFirmware(label: label, build: build)
     }
 }
 
@@ -206,7 +208,7 @@ struct XeneonTouchApp: App {
     private var iconHealth: Health {
         let bridgeAttention: Bool = {
             if case .failed = bridge.state { return true }
-            return bridge.busy || bridgeUpdateAvailable(installed: agent.bridgeFirmware, bundled: BridgeUpdater.bundledVersion)
+            return bridge.busy || bridgeOffer(installed: agent.bridgeFirmware, bundled: BridgeUpdater.bundled) == .update
         }()
         return menuHealth(agent.health, driverNeedsAction: installer.step != .none, touchSupportOff: !agent.featureFlagOn,
                           bridgeNeedsAttention: bridgeAttention, dockElsewhere: dock.enabled && dock.dockElsewhere)
@@ -283,9 +285,9 @@ private struct StatusRows: View {
             let ok: Bool = { if case .done = bridge.state { return true }; return false }()
             StatusRow(symbol: ok ? "checkmark.circle" : "arrow.down.circle", color: ok ? .green : .orange,
                       title: "Bridge firmware", detail: bridge.state.message)
-        } else if bridgeUpdateAvailable(installed: agent.bridgeFirmware, bundled: BridgeUpdater.bundledVersion) {
+        } else if bridgeOffer(installed: agent.bridgeFirmware, bundled: BridgeUpdater.bundled) == .update {
             StatusRow(symbol: "arrow.down.circle", color: .orange, title: "Bridge firmware",
-                      detail: "\(agent.bridgeFirmware ?? "") installed, \(BridgeUpdater.bundledVersion ?? "") available. Update it in Settings.")
+                      detail: "\(agent.bridgeFirmware?.label ?? "") installed, \(BridgeUpdater.bundledVersion ?? "") available. Update it in Settings.")
         }
         if !agent.featureFlagOn {
             StatusRow(symbol: "exclamationmark.triangle", color: .orange, title: "macOS touch support",
@@ -380,12 +382,15 @@ private struct BridgeUpdateRow: View {
             }
             Text("The bridge is in firmware update mode. This installs the firmware bundled with the app.")
                 .font(.caption).foregroundStyle(.secondary)
-        } else if bridgeUpdateAvailable(installed: agent.bridgeFirmware, bundled: BridgeUpdater.bundledVersion) || bridge.busy {
+        } else if bridgeOffer(installed: agent.bridgeFirmware, bundled: BridgeUpdater.bundled) == .update || bridge.busy {
             HStack {
                 Button("Update to \(BridgeUpdater.bundledVersion ?? "")") { bridge.start() }.disabled(bridge.busy)
                 Spacer()
             }
             Text("Touch pauses, then the Xeneon Edge asks you to hold several fingers still for 3 seconds. That confirms the update in person.")
+                .font(.caption).foregroundStyle(.secondary)
+        } else if bridgeOffer(installed: agent.bridgeFirmware, bundled: BridgeUpdater.bundled) == .bridgeIsNewer {
+            Text("The bridge has newer firmware than this app includes. You don't need to do anything.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         if bridge.state != .idle { Text(bridge.state.message).font(.caption).foregroundStyle(.secondary) }
@@ -396,6 +401,7 @@ private struct SettingsView: View {
     @ObservedObject var agent: XeneonAgent
     @ObservedObject var installer: Installer
     @ObservedObject var dock = DockGuard.shared
+    @Environment(\.openWindow) private var openWindow
     @State private var fixInstalled = DisplayFix.installed
     @State private var fixMessage = ""
     @State private var flagMessage = ""
@@ -404,7 +410,10 @@ private struct SettingsView: View {
         Form {
             Section {
                 StatusRows(agent: agent, installer: installer)
-                Button("Test Touch…") { TouchTest.shared.show() }
+                HStack {
+                    Button("Test Touch…") { TouchTest.shared.show() }
+                    Button("Picture and auto rotation…") { openWindow(id: "picture") }
+                }
             } header: {
                 Text("Status")
             } footer: {
@@ -456,7 +465,7 @@ private struct SettingsView: View {
             Section("Versions") {
                 LabeledContent("App", value: Installer.appLabel)
                 LabeledContent("Driver (running)", value: agent.runningDriver ?? "not running")
-                LabeledContent("Bridge firmware", value: agent.bridgeFirmware ?? "not connected")
+                LabeledContent("Bridge firmware", value: agent.bridgeFirmware?.label ?? "not connected")
                 BridgeUpdateRow(agent: agent)
             }
             Section("General") {

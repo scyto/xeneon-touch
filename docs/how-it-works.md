@@ -138,7 +138,9 @@ first appears. The app waits 20 s, then tries up to three times.
 
 `scripts/version.sh` labels builds: the tag (`v0.2.0`) on a tagged commit, `dev-<sha>` otherwise. The build
 number is the commit count, so driver updates always count up. The label is stamped into the driver's
-personalities (`XeneonVersion`), the app, and the bridge (boot log, status line, USB serial number). The app
+personalities (`XeneonVersion`) and the app. The bridge has its own label (boot log, status line, USB serial
+number): the tag, or the last commit that changed the firmware. Its USB device version is a build number from that
+commit's time, so the apps only offer firmware that is newer than the bridge's. The app
 finds the running driver's build by matching the live service's code hash (`IOUserServerCDHash`) against the
 installed copies in `/Library/SystemExtensions`.
 

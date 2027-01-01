@@ -293,8 +293,7 @@ sealed class TrayApp : ApplicationContext
         setupItem.Enabled = removeItem.Enabled = !busy && !recovering;
         mapItem.Enabled = good && target == TouchTarget.OtherMonitor && !busy;
         recoverItem.Enabled = picture is Picture.Placeholder or Picture.Overridden or Picture.Unsure && !recovering;
-        var bridge = Bridge.Version;
-        bridgeItem.Visible = Logic.BridgeUpdateAvailable(bridge, Bridge.BundledVersion) || bridgeUpdating;
+        bridgeItem.Visible = bridgeUpdating || Bridge.UpdateAvailable;
         bridgeItem.Enabled = !bridgeUpdating && !recovering;
         bridgeItem.Text = $"Update the bridge's firmware to {Bridge.BundledVersion}…";
         exitItem.Enabled = !recovering && !bridgeUpdating;   // stopping a recovery halfway could leave the Xeneon Edge on its USB-C input
