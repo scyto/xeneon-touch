@@ -22,7 +22,6 @@ fetch pico-sdk https://github.com/raspberrypi/pico-sdk.git "$PICO_SDK_REF"
 fetch Pico-PIO-USB https://github.com/sekigon-gonnoc/Pico-PIO-USB.git "$PIO_USB_REF"
 fetch tinyusb https://github.com/hathach/tinyusb.git "$TINYUSB_REF"
 git -C "$DEPS/tinyusb" apply "$PWD/patches/tinyusb-skip-enum-strings.patch"
-git -C "$DEPS/Pico-PIO-USB" apply "$PWD/patches/pio-usb-count-naks.patch"
 
 export PICO_SDK_PATH="$DEPS/pico-sdk" PICO_PIO_USB_PATH="$DEPS/Pico-PIO-USB"
 VERSION=${BRIDGE_VERSION:-$(../scripts/version.sh label)}

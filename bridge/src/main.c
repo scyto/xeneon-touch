@@ -21,7 +21,6 @@
 #include "bridge_version.h"
 #include "report_logic.h"
 #include "control_logic.h"
-#include "pio_usb_ll.h"
 #include "XeneonProtocol.h"
 
 #ifndef BRIDGE_HOST_DP_PIN
@@ -145,10 +144,8 @@ static uint8_t mouse_addr, mouse_idx = 0xff;
 static uint8_t control_addr, control_idx = 0xff;   // the Corsair device
 // Requests from the computer, sent to the device, acknowledged by it; reports from the device, passed to the computer.
 static volatile uint32_t count_control_asked, count_control_out, count_control_acked, count_control_in, count_control_back;
-static int control_step = -1;   // find_answer()'s next step, or -1 when it has ended
-static uint32_t control_in_before;
-static absolute_time_t control_step_at;
-static bool control_by_set_report;
+static bool control_waiting;   // for prepare_screen()
+static absolute_time_t control_ready_at;
 static volatile bool reswitch_requested;
 static absolute_time_t last_reswitch;
 static volatile uint32_t count_mouse, count_reswitch;
@@ -173,84 +170,81 @@ static void send_mode_switch(void)
     count_reswitch++;
 }
 
-static bool send_to_screen(const uint8_t *request);
-static void find_answer(void);
+// The Corsair device acknowledges requests but never answers them until its USB strings have been read, as Windows and
+// macOS do for a device plugged straight into them. String 5 is in no descriptor; iCUE reads it before its first request.
+static const uint8_t screen_strings[] = {0, 2, 1, 3, 5};
+
+static bool read_screen_string(uint8_t index)
+{
+    static uint8_t text[255];   // the whole string at once, never its length first
+    return tuh_descriptor_get_string_sync(control_addr, index, index ? 0x0409 : 0, text, sizeof text) == XFER_RESULT_SUCCESS;
+}
+
+static bool send_to_screen(const uint8_t *request)
+{
+    bool sent = tuh_hid_send_report(control_addr, control_idx, 0, request, XT_CTL_REPORT_LEN);   // 0: the data has the report ID
+    if (sent) count_control_out++;
+    return sent;
+}
+
+static const uint8_t ask_position[XT_CTL_REPORT_LEN] = {XT_CTL_REPORT_ID, XT_CTL_POSITION};
+
+// The PROBE command (a diagnostic): restarts the bridge once per trial, each time reading at most one of the strings
+// before it asks for the position, then logs which trials got an answer. The computer doesn't see the bridge meanwhile.
+// The trial number and the results are kept in watchdog registers, which survive the restarts.
+#define PROBE_MAGIC 0x50524200u
+static const int8_t probe_strings[] = {-1, 0, 2, 1, 3, 5, -1};   // -1: none
+#define PROBE_TRIALS ((int)sizeof probe_strings)
+static int probe_trial = -1;
+static volatile bool probe_done;
+
+static void probe_next(int trial)
+{
+    watchdog_hw->scratch[0] = PROBE_MAGIC | (uint32_t)trial;
+    watchdog_reboot(0, 0, 10);
+    while (true) tight_loop_contents();
+}
+
+static void log_probe(void)
+{
+    uint32_t results = watchdog_hw->scratch[1];
+    for (int i = 0; i < PROBE_TRIALS; i++)
+        blog("probe %d: string %d read: %s\r\n", i, probe_strings[i],
+             results & (1u << (i + 16)) ? "no result" : results & (1u << i) ? "ANSWERED" : "no answer");
+}
+
+// Gets the Corsair device to answer, and asks for the position once. Requests from the computer wait until this ends.
+static void prepare_screen(void)
+{
+    static uint32_t before;
+    static bool asked;
+    if (!time_reached(control_ready_at)) return;
+    if (!asked) {
+        bool ok = true;
+        if (probe_trial < 0) for (size_t i = 0; i < sizeof screen_strings && control_idx != 0xff; i++) ok &= read_screen_string(screen_strings[i]);
+        else if (probe_strings[probe_trial] >= 0) ok = read_screen_string((uint8_t)probe_strings[probe_trial]);
+        if (control_idx == 0xff) return;   // it went while the bridge waited for it
+        before = count_control_in;
+        bool sent = send_to_screen(ask_position);
+        blog("screen controls: strings %s, position %s\r\n", ok ? "read" : "FAILED", sent ? "asked" : "not asked");
+        if (probe_trial < 0) { control_waiting = false; return; }
+        asked = true;
+        control_ready_at = make_timeout_time_ms(2500);   // an answer takes up to 1 s
+        return;
+    }
+    if (count_control_in != before) watchdog_hw->scratch[1] |= 1u << probe_trial;
+    control_waiting = false;
+    probe_done = true;
+}
 
 // Sends the next picture or position request. Without the Corsair device they are dropped, so none arrives late.
 static void send_control_request(void)
 {
     control_msg_t m;
-    if (control_idx != 0xff && control_step >= 0) { find_answer(); return; }
-    if (control_idx != 0xff && !control_by_set_report && !tuh_hid_send_ready(control_addr, control_idx)) return;
+    if (control_idx != 0xff && control_waiting) { prepare_screen(); return; }
+    if (control_idx != 0xff && !tuh_hid_send_ready(control_addr, control_idx)) return;
     if (!queue_try_remove(&control_out_q, &m) || control_idx == 0xff) return;
     if (!send_to_screen(m.data)) blog("screen control request 0x%02x not sent\r\n", m.data[1]);
-}
-
-static bool send_to_screen(const uint8_t *request)
-{
-    static uint8_t buffer[XT_CTL_REPORT_LEN];   // a control transfer reads it after this returns
-    memcpy(buffer, request, sizeof buffer);
-    bool sent = control_by_set_report
-        ? tuh_hid_set_report(control_addr, control_idx, buffer[0], HID_REPORT_TYPE_OUTPUT, buffer, sizeof buffer)
-        : tuh_hid_send_report(control_addr, control_idx, 0, buffer, sizeof buffer);   // 0: the data has the report ID
-    if (sent) count_control_out++;
-    return sent;
-}
-
-// Starts both of the Corsair device's endpoints again from DATA0.
-static void restart_control_endpoints(void)
-{
-    static const uint8_t endpoints[] = {0x01, 0x82};
-    for (size_t i = 0; i < sizeof endpoints; i++) {
-        tusb_control_request_t clear = {.bmRequestType = 0x02, .bRequest = TUSB_REQ_CLEAR_FEATURE,
-                                        .wValue = TUSB_REQ_FEATURE_EDPT_HALT, .wIndex = endpoints[i], .wLength = 0};
-        tuh_xfer_t x = {.daddr = control_addr, .ep_addr = 0, .setup = &clear};
-        bool ok = tuh_control_xfer(&x) && x.result == XFER_RESULT_SUCCESS;
-        for (int n = 0; ok && n < PIO_USB_EP_POOL_CNT; n++) {
-            endpoint_t *ep = PIO_USB_ENDPOINT(n);
-            if (ep->size && ep->dev_addr == control_addr && ep->ep_num == endpoints[i]) ep->data_id = 0;
-        }
-        blog("screen controls: endpoint 0x%02x restarted: %s\r\n", endpoints[i], ok ? "ok" : "failed");
-    }
-}
-
-// The Corsair device can acknowledge requests without ever answering. After it appears, ask for the position, and while
-// no answer comes, add what Windows and iCUE do before their first request, one step at a time. The log says which step
-// worked. Requests from the computer wait until this ends.
-static void find_answer(void)
-{
-    static const char *const steps[] = {"as is", "version first", "strings read", "endpoints restarted", "by SET_REPORT"};
-    if (count_control_in != control_in_before) {
-        blog("screen controls answer: %s\r\n", steps[control_step - 1]);
-        control_step = -1;
-        return;
-    }
-    if (!time_reached(control_step_at)) return;
-    if (control_step > 0)
-        blog("screen controls: no answer, %s (0x82: %lu NAKs, %lu wrong toggles)\r\n", steps[control_step - 1],
-             (unsigned long)pio_usb_in_naks, (unsigned long)pio_usb_in_mismatches);
-    if (control_step == (int)(sizeof steps / sizeof *steps)) { control_by_set_report = false; control_step = -1; return; }
-
-    uint8_t version[XT_CTL_REPORT_LEN] = {XT_CTL_REPORT_ID, XT_CTL_VERSION}, position[XT_CTL_REPORT_LEN] = {XT_CTL_REPORT_ID, XT_CTL_POSITION};
-    switch (control_step) {
-    case 2: {
-        // Whole strings, never length first. 5 isn't in any descriptor: iCUE reads it just before its first request.
-        static const uint8_t strings[] = {0, 2, 1, 3, 5};
-        static uint8_t text[255];
-        for (size_t i = 0; i < sizeof strings && control_idx != 0xff; i++) {
-            uint8_t result = tuh_descriptor_get_string_sync(control_addr, strings[i], strings[i] ? 0x0409 : 0, text, sizeof text);
-            blog("screen controls: string %u result %u\r\n", strings[i], result);
-        }
-        break;
-    }
-    case 3: restart_control_endpoints(); break;
-    case 4: control_by_set_report = true; break;
-    }
-    if (control_idx == 0xff) return;   // it went while the bridge waited for it
-    bool sent = send_to_screen(control_step == 1 ? version : position);
-    if (!sent) blog("screen controls: request not sent at step %d\r\n", control_step);
-    control_step++;
-    control_step_at = make_timeout_time_ms(2000);   // it took up to 1 s for iCUE
 }
 
 static uint8_t contact_max = 15;
@@ -348,11 +342,8 @@ void tuh_hid_mount_cb(uint8_t daddr, uint8_t idx, const uint8_t *desc, uint16_t 
         blog("screen controls found\r\n");
         control_addr = daddr;
         control_idx = idx;
-        control_step = 0;
-        control_step_at = make_timeout_time_ms(500);
-        control_in_before = count_control_in;
-        control_by_set_report = false;
-        pio_usb_watch_addr = daddr;
+        control_waiting = true;
+        control_ready_at = make_timeout_time_ms(500);   // after the touch controller's own start-up
     }
     // Poll the digitizer, the Corsair device, and the controller's mouse interface (80-byte descriptor) to notice if
     // the controller falls back to mouse mode. Skip the vendor interface: it would only add traffic on the PIO bus.
@@ -484,6 +475,7 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_
 //   BOOT    arms a firmware update (see check_boot_confirmation); the bootloader shows the RP2350 drive.
 //   UPDATE  the same, but the bootloader shows only its PICOBOOT interface, for the app to install over: no drive.
 //   MODE    resends the multi-touch switch.
+//   PROBE   finds which USB string makes the Corsair device answer (see probe_next). Takes about 30 s, without touch.
 static void run_command(const char *line)
 {
     if (strcmp(line, "BOOT") == 0 || strcmp(line, "UPDATE") == 0) {
@@ -492,6 +484,9 @@ static void run_command(const char *line)
         arm_request = true;   // core 1 arms, resets its hold state and logs
     } else if (strcmp(line, "MODE") == 0) {
         reswitch_requested = true;   // handled on core 1
+    } else if (strcmp(line, "PROBE") == 0) {
+        watchdog_hw->scratch[1] = 0;
+        probe_next(0);
     }
 }
 
@@ -526,8 +521,22 @@ int main(void)
     queue_init(&control_out_q, sizeof(control_msg_t), 8);
     queue_init(&control_in_q, sizeof(control_msg_t), 8);
 
+    uint32_t probe = watchdog_hw->scratch[0];
+    watchdog_hw->scratch[0] = 0;   // so a crash or a normal restart never repeats a trial
+    if ((probe & ~0xffu) == PROBE_MAGIC) {
+        if ((probe & 0xff) < PROBE_TRIALS) probe_trial = (int)(probe & 0xff);
+        else log_probe();
+    }
+
     multicore_reset_core1();
     multicore_launch_core1(core1_main);
+
+    if (probe_trial >= 0) {
+        absolute_time_t limit = make_timeout_time_ms(20000);
+        while (!probe_done && !time_reached(limit)) tight_loop_contents();
+        if (!probe_done) watchdog_hw->scratch[1] |= 1u << (probe_trial + 16);
+        probe_next(probe_trial + 1);
+    }
 
     tud_init(BOARD_TUD_RHPORT);
 
