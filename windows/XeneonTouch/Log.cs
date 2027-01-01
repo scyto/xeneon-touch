@@ -7,6 +7,10 @@ static class Log
     public static readonly string Version =
         typeof(Log).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
 
+    /// <summary>The last release this was built on.</summary>
+    public static readonly Version Release =
+        System.Version.TryParse(typeof(Log).Assembly.GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version, out var v) ? v : new(0, 0, 0);
+
     public static readonly string File = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XeneonTouch", "log.txt");
 

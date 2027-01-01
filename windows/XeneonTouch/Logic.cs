@@ -132,7 +132,7 @@ static class Logic
     public static bool BridgeUpdateAvailable(string? installed, int installedBuild, string? bundled, int bundledBuild)
     {
         if (string.IsNullOrEmpty(installed) || string.IsNullOrEmpty(bundled) || SameVersion(installed, bundled)) return false;
-        static Version? Release(string s) => s[0] is 'v' or 'V' && s.Count(c => c == '.') == 2 && Version.TryParse(s[1..], out var v) ? v : null;
+        static Version? Release(string s) => Updates.Release(s.ToLowerInvariant());
         return Release(installed) is { } a && Release(bundled) is { } b ? a < b : installedBuild < Ids.BridgeFirstBuild || installedBuild <= bundledBuild;
     }
 

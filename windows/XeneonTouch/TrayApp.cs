@@ -9,6 +9,8 @@ sealed class TrayApp : ApplicationContext
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunValue = "XeneonTouch";
     const string SettingsKey = @"Software\XeneonTouch", AlwaysOnValue = "AlwaysOn", CorrectEdidValue = "CorrectEdid", AutoRotateValue = "AutoRotate", StartValue = "StartAtSignIn";
+    const string UpdatesValue = "CheckForUpdates", DevBuildsValue = "CheckForDevBuilds", NotifiedValue = "NotifiedUpdate";
+    const int DevClicks = 5;                                            // on the version, to look for dev builds instead of releases
     public const string ExitEvent = @"Local\XeneonTouch.Exit";          // set by a newer copy that wants to replace this one
     const int PollMs = 1000;
     const int CorrectTries = 2;                                         // resets for the real EDID alone, until it comes back
@@ -17,12 +19,14 @@ sealed class TrayApp : ApplicationContext
     const int WrongMonitorPolls = 12;                                   // touch goes elsewhere for a moment when the display reconnects
     const int StrangerPolls = 60;                                       // a placeholder this long without touch isn't the Xeneon Edge
     const int PositionPolls = 10;
+    static readonly TimeSpan UpdateInterval = TimeSpan.FromDays(1), UpdateRetry = TimeSpan.FromHours(1);
     static readonly TimeSpan OverrideWait = TimeSpan.FromSeconds(5);    // for an override to show; without it, reset the input
 
     readonly NotifyIcon tray;
     readonly System.Windows.Forms.Timer timer = new() { Interval = PollMs };
     readonly ToolStripMenuItem pictureLine = new() { Enabled = false }, touchLine = new() { Enabled = false };
     readonly ToolStripMenuItem bridgeItem, turnOnItem, setupItem, removeItem, mapItem, recoverItem, alwaysOnItem, correctEdidItem, autoRotateItem, startItem, exitItem;
+    readonly ToolStripMenuItem versionItem, updateItem, updatesItem, checkItem;
     readonly Icon ok = DrawIcon(Color.FromArgb(0x3D, 0xB8, 0x6A)), attention = DrawIcon(Color.Orange), off = DrawIcon(Color.Gray);
     readonly SynchronizationContext ui;
     readonly EventWaitHandle exitEvent = new(false, EventResetMode.AutoReset, ExitEvent);
@@ -44,6 +48,10 @@ sealed class TrayApp : ApplicationContext
     ControlConnection? controls;   // open while the picture window or auto rotation needs it
     int? position, turnedTo;       // how the Xeneon Edge stands, and the position the picture was last turned to
     int positionPolls;
+    string? newVersion;            // on GitHub
+    bool checkingUpdates, keepMenu;
+    int versionClicks;
+    DateTime nextUpdateCheck;
     bool askingPosition;
     string controlNote = "", rotationNote = "";   // the last ones logged, so what repeats is logged once
 
@@ -68,15 +76,21 @@ sealed class TrayApp : ApplicationContext
         };
         startItem = new("Start at sign-in", null, (_, _) => StartAtSignIn = !StartAtSignIn);
         exitItem = new("Exit", null, (_, _) => ExitThread());
+        versionItem = new("", null, (_, _) => VersionClicked());
+        versionItem.MouseDown += (_, _) => keepMenu = true;
+        updateItem = new("", null, (_, _) => OpenUpdatePage());
+        updatesItem = new("Check for updates every day", null, (_, _) => { CheckUpdates = !CheckUpdates; nextUpdateCheck = default; Poll(); });
+        checkItem = new("Check for updates now", null, (_, _) => FindUpdate(asked: true));
         var menu = new ContextMenuStrip();
+        menu.Closing += (_, e) => { e.Cancel = keepMenu && e.CloseReason == ToolStripDropDownCloseReason.ItemClicked; keepMenu = false; };
         menu.Items.AddRange([
-            new ToolStripMenuItem($"Xeneon Touch {Log.Version}") { Enabled = false }, pictureLine, touchLine,
+            versionItem, updateItem, pictureLine, touchLine,
             new ToolStripSeparator(), new ToolStripMenuItem("Picture…", null, (_, _) => ShowPicture()),
             new ToolStripMenuItem("Test touch…", null, (_, _) => TestTouch()), bridgeItem, turnOnItem, setupItem, mapItem, recoverItem,
-            new ToolStripSeparator(), alwaysOnItem, correctEdidItem, autoRotateItem, startItem,
+            new ToolStripSeparator(), alwaysOnItem, correctEdidItem, autoRotateItem, startItem, updatesItem, checkItem,
             new ToolStripMenuItem("Open log", null, (_, _) => Process.Start(new ProcessStartInfo(Log.File) { UseShellExecute = true })),
             removeItem, exitItem]);
-        menu.Opening += (_, _) => { Poll(); startItem.Checked = StartAtSignIn; alwaysOnItem.Checked = AlwaysOn; correctEdidItem.Checked = CorrectEdid; autoRotateItem.Checked = AutoRotate; };
+        menu.Opening += (_, _) => { versionClicks = 0; Poll(); updatesItem.Checked = CheckUpdates; startItem.Checked = StartAtSignIn; alwaysOnItem.Checked = AlwaysOn; correctEdidItem.Checked = CorrectEdid; autoRotateItem.Checked = AutoRotate; };
 
         tray = new() { ContextMenuStrip = menu, Icon = off, Text = "Xeneon Touch", Visible = true };
         tray.BalloonTipClicked += (_, _) => balloonClick?.Invoke();
@@ -130,6 +144,7 @@ sealed class TrayApp : ApplicationContext
         }
 
         FollowPosition(xeneon);
+        if (DateTime.UtcNow >= nextUpdateCheck && CheckUpdates) FindUpdate(asked: false);
 
         // For the next time the placeholder shows on this output.
         if (xeneon != null && target != TouchTarget.NoTouch && setUp && overrideTries < 3 && DateTime.UtcNow >= nextApply && Admin.LacksOverride(Logic.Connector(xeneon.Path)))
@@ -293,6 +308,10 @@ sealed class TrayApp : ApplicationContext
         setupItem.Enabled = removeItem.Enabled = !busy && !recovering;
         mapItem.Enabled = good && target == TouchTarget.OtherMonitor && !busy;
         recoverItem.Enabled = picture is Picture.Placeholder or Picture.Overridden or Picture.Unsure && !recovering;
+        versionItem.Text = $"Xeneon Touch {Log.Version}{(DevBuilds ? " (dev build checks on)" : "")}";
+        updateItem.Visible = newVersion != null;
+        updateItem.Text = $"Xeneon Touch {newVersion} is available…";
+        checkItem.Enabled = !checkingUpdates;
         bridgeItem.Visible = bridgeUpdating || Bridge.UpdateAvailable;
         bridgeItem.Enabled = !bridgeUpdating && !recovering;
         bridgeItem.Text = $"Update the bridge's firmware to {Bridge.BundledVersion}…";
@@ -314,6 +333,47 @@ sealed class TrayApp : ApplicationContext
         if (xeneon != null && Native.Bounds(xeneon) is { } bounds) return (bounds, Native.Orientation(xeneon));
         Log.Write($"no Xeneon Edge on the desktop to show a window on (monitors: {string.Join(", ", s.Monitors.Select(m => Logic.PnpId(m.Path)))}, touch: {s.Touch.Count})");
         return (Screen.PrimaryScreen!.Bounds, 0);
+    }
+
+    async void FindUpdate(bool asked)
+    {
+        if (checkingUpdates) return;
+        checkingUpdates = true;
+        bool dev = DevBuilds;
+        var kind = dev ? "dev build" : "release";
+        string? problem = null;
+        try { newVersion = await Updates.Find(Log.Version, Log.Release, dev, Updates.Get); }
+        catch (Exception e) { problem = e is TaskCanceledException ? "GitHub didn't answer." : e.Message; }
+        checkingUpdates = false;
+        if (dev != DevBuilds) { newVersion = null; FindUpdate(asked); return; }   // switched meanwhile
+        nextUpdateCheck = DateTime.UtcNow + (problem == null ? UpdateInterval : UpdateRetry);
+        Log.Write($"update check ({kind}s): {problem ?? newVersion ?? "nothing newer"}");
+        if (problem != null) { if (asked) Balloon("Couldn't check for updates", problem); }
+        else if (newVersion == null) { if (asked) Balloon("Xeneon Touch is up to date", $"There is no newer {kind} than {Log.Version}."); }
+        else if (asked || Notified != newVersion)
+        {
+            Notified = newVersion;
+            Balloon($"Xeneon Touch {newVersion} is available", "Click here to open the download page.", OpenUpdatePage);
+        }
+        Show();
+    }
+
+    /// <summary>A dev build's draft shows on the list of releases, for people who may see it.</summary>
+    void OpenUpdatePage()
+    {
+        var page = newVersion is { } v && Updates.Release(v) != null ? $"{Updates.Page}/tag/{v}" : Updates.Page;
+        Process.Start(new ProcessStartInfo(page) { UseShellExecute = true });
+    }
+
+    void VersionClicked()
+    {
+        if (++versionClicks < DevClicks) return;
+        versionClicks = 0;
+        DevBuilds = !DevBuilds;
+        Log.Write($"dev build checks {(DevBuilds ? "on" : "off")}");
+        newVersion = null;
+        Show();
+        FindUpdate(asked: true);
     }
 
     void TestTouch()
@@ -428,6 +488,27 @@ sealed class TrayApp : ApplicationContext
     {
         get { using var key = Registry.CurrentUser.OpenSubKey(SettingsKey); return key?.GetValue(AutoRotateValue) is 1; }
         set { using var key = Registry.CurrentUser.CreateSubKey(SettingsKey); key.SetValue(AutoRotateValue, value ? 1 : 0); }
+    }
+
+    /// <summary>Look for a newer version at start and once a day. On unless the user turns it off.</summary>
+    static bool CheckUpdates
+    {
+        get { using var key = Registry.CurrentUser.OpenSubKey(SettingsKey); return key?.GetValue(UpdatesValue) is not 0; }
+        set { using var key = Registry.CurrentUser.CreateSubKey(SettingsKey); key.SetValue(UpdatesValue, value ? 1 : 0); }
+    }
+
+    /// <summary>For testing: look for builds of the dev branch instead of releases.</summary>
+    static bool DevBuilds
+    {
+        get { using var key = Registry.CurrentUser.OpenSubKey(SettingsKey); return key?.GetValue(DevBuildsValue) is 1; }
+        set { using var key = Registry.CurrentUser.CreateSubKey(SettingsKey); key.SetValue(DevBuildsValue, value ? 1 : 0); }
+    }
+
+    /// <summary>The newer version last told about, so each is told about once.</summary>
+    static string? Notified
+    {
+        get { using var key = Registry.CurrentUser.OpenSubKey(SettingsKey); return key?.GetValue(NotifiedValue) as string; }
+        set { using var key = Registry.CurrentUser.CreateSubKey(SettingsKey); key.SetValue(NotifiedValue, value ?? ""); }
     }
 
     /// <summary>Turn the Xeneon Edge on whenever Windows leaves it out of the desktop, without asking.</summary>

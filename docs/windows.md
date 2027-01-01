@@ -57,6 +57,12 @@ Edge is on its own USB cable, the app leaves that to iCUE.
 Both work over the Xeneon Edge's USB cable or through the bridge. iCUE's own settings don't work through the bridge. A bridge
 with older firmware needs an update first.
 
+## Updating the app
+
+The app asks GitHub for a newer release when it starts and once a day, and tells you in the tray menu and with one
+notification. It opens the download page; you install the new version yourself. It sends GitHub nothing about you or your
+PC beyond a normal web request. To stop it, untick **Check for updates every day** in the tray menu.
+
 ## Updating the bridge
 
 When the app has newer firmware for the Pico bridge, the tray menu shows **Update the bridge's firmware**. Choose it, then hold

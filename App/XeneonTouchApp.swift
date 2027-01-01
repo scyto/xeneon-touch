@@ -193,6 +193,7 @@ final class AppModel {
         DispatchQueue.main.async {
             self.agent.start()
             self.installer.refreshInstalled()
+            UpdateChecker.shared.start()
         }
     }
 }
@@ -265,6 +266,7 @@ private struct StatusRows: View {
     @ObservedObject var installer: Installer
     @ObservedObject var dock = DockGuard.shared
     @ObservedObject var bridge = BridgeUpdater.shared
+    @ObservedObject var updates = UpdateChecker.shared
     var body: some View {
         let connected = agent.connection.isConnected
         StatusRow(symbol: connected ? "display" : "display.trianglebadge.exclamationmark",
@@ -298,6 +300,12 @@ private struct StatusRows: View {
             StatusRow(symbol: done ? "checkmark.circle" : "arrow.triangle.2.circlepath", color: done ? .green : .orange,
                       title: "HDMI recovery", detail: agent.recovery.description)
         }
+        if let label = updates.available {
+            StatusRow(symbol: "arrow.down.circle", color: .blue, title: "Update", detail: "Xeneon Touch \(label) is available.")
+            Button("Open the download page") { updates.openPage() }
+        } else if updates.devBuilds {
+            StatusRow(symbol: "hammer", color: .secondary, title: "Dev build checks are on", detail: updates.status)
+        }
     }
 }
 
@@ -311,6 +319,8 @@ private struct MenuContent: View {
                 Text("Xeneon Touch").font(.headline)
                 Spacer()
                 Text(Installer.appLabel).font(.caption).foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 5) { UpdateChecker.shared.toggleDevBuilds() }
             }
             StatusRows(agent: agent, installer: installer)
             Divider()
@@ -402,6 +412,7 @@ private struct SettingsView: View {
     @ObservedObject var installer: Installer
     @ObservedObject var dock = DockGuard.shared
     @Environment(\.openWindow) private var openWindow
+    @ObservedObject private var updates = UpdateChecker.shared
     @State private var fixInstalled = DisplayFix.installed
     @State private var fixMessage = ""
     @State private var flagMessage = ""
@@ -467,6 +478,12 @@ private struct SettingsView: View {
                 LabeledContent("Driver (running)", value: agent.runningDriver ?? "not running")
                 LabeledContent("Bridge firmware", value: agent.bridgeFirmware?.label ?? "not connected")
                 BridgeUpdateRow(agent: agent)
+                Toggle("Check for updates every day", isOn: $updates.enabled)
+                HStack {
+                    Text(updates.status).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Check Now") { updates.check() }.disabled(updates.checking)
+                }
             }
             Section("General") {
                 Toggle("Start at login", isOn: Binding(get: { agent.startAtLogin }, set: { agent.setStartAtLogin($0) }))
