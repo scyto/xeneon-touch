@@ -159,7 +159,13 @@ sealed class HoldPrompt : Form
         stack.Controls.Add(cancel, 0, 3);
         Controls.Add(stack);
         cancel.Click += (_, _) => Cancelled = true;
-        Shown += (_, _) => Bounds = screen;   // again: a monitor with another scale can move or resize a new window
+        // Again, past the form's own idea of where it is: a monitor with another scale can move or resize a new window.
+        Shown += (_, _) =>
+        {
+            var before = Native.WindowBounds(Handle);
+            Native.Place(Handle, screen);
+            Log.Write($"bridge update: prompt wanted at {screen}, opened at {before}, now at {Native.WindowBounds(Handle)}");
+        };
     }
 
     public void Say(string text, string more, bool canCancel) => (title.Text, detail.Text, cancel.Visible) = (text, more, canCancel);

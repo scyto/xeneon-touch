@@ -21,6 +21,7 @@
 #include "bridge_version.h"
 #include "report_logic.h"
 #include "control_logic.h"
+#include "pio_usb_ll.h"
 #include "XeneonProtocol.h"
 
 #ifndef BRIDGE_HOST_DP_PIN
@@ -144,6 +145,10 @@ static uint8_t mouse_addr, mouse_idx = 0xff;
 static uint8_t control_addr, control_idx = 0xff;   // the Corsair device
 // Requests from the computer, sent to the device, acknowledged by it; reports from the device, passed to the computer.
 static volatile uint32_t count_control_asked, count_control_out, count_control_acked, count_control_in, count_control_back;
+static int control_step = -1;   // find_answer()'s next step, or -1 when it has ended
+static uint32_t control_in_before;
+static absolute_time_t control_step_at;
+static bool control_by_set_report;
 static volatile bool reswitch_requested;
 static absolute_time_t last_reswitch;
 static volatile uint32_t count_mouse, count_reswitch;
@@ -168,14 +173,84 @@ static void send_mode_switch(void)
     count_reswitch++;
 }
 
+static bool send_to_screen(const uint8_t *request);
+static void find_answer(void);
+
 // Sends the next picture or position request. Without the Corsair device they are dropped, so none arrives late.
 static void send_control_request(void)
 {
     control_msg_t m;
-    if (control_idx != 0xff && !tuh_hid_send_ready(control_addr, control_idx)) return;
+    if (control_idx != 0xff && control_step >= 0) { find_answer(); return; }
+    if (control_idx != 0xff && !control_by_set_report && !tuh_hid_send_ready(control_addr, control_idx)) return;
     if (!queue_try_remove(&control_out_q, &m) || control_idx == 0xff) return;
-    if (tuh_hid_send_report(control_addr, control_idx, 0, m.data, sizeof m.data)) count_control_out++;   // 0: the data has the report ID
-    else blog("screen control request 0x%02x not sent\r\n", m.data[1]);
+    if (!send_to_screen(m.data)) blog("screen control request 0x%02x not sent\r\n", m.data[1]);
+}
+
+static bool send_to_screen(const uint8_t *request)
+{
+    static uint8_t buffer[XT_CTL_REPORT_LEN];   // a control transfer reads it after this returns
+    memcpy(buffer, request, sizeof buffer);
+    bool sent = control_by_set_report
+        ? tuh_hid_set_report(control_addr, control_idx, buffer[0], HID_REPORT_TYPE_OUTPUT, buffer, sizeof buffer)
+        : tuh_hid_send_report(control_addr, control_idx, 0, buffer, sizeof buffer);   // 0: the data has the report ID
+    if (sent) count_control_out++;
+    return sent;
+}
+
+// Starts both of the Corsair device's endpoints again from DATA0.
+static void restart_control_endpoints(void)
+{
+    static const uint8_t endpoints[] = {0x01, 0x82};
+    for (size_t i = 0; i < sizeof endpoints; i++) {
+        tusb_control_request_t clear = {.bmRequestType = 0x02, .bRequest = TUSB_REQ_CLEAR_FEATURE,
+                                        .wValue = TUSB_REQ_FEATURE_EDPT_HALT, .wIndex = endpoints[i], .wLength = 0};
+        tuh_xfer_t x = {.daddr = control_addr, .ep_addr = 0, .setup = &clear};
+        bool ok = tuh_control_xfer(&x) && x.result == XFER_RESULT_SUCCESS;
+        for (int n = 0; ok && n < PIO_USB_EP_POOL_CNT; n++) {
+            endpoint_t *ep = PIO_USB_ENDPOINT(n);
+            if (ep->size && ep->dev_addr == control_addr && ep->ep_num == endpoints[i]) ep->data_id = 0;
+        }
+        blog("screen controls: endpoint 0x%02x restarted: %s\r\n", endpoints[i], ok ? "ok" : "failed");
+    }
+}
+
+// The Corsair device can acknowledge requests without ever answering. After it appears, ask for the position, and while
+// no answer comes, add what Windows and iCUE do before their first request, one step at a time. The log says which step
+// worked. Requests from the computer wait until this ends.
+static void find_answer(void)
+{
+    static const char *const steps[] = {"as is", "version first", "strings read", "endpoints restarted", "by SET_REPORT"};
+    if (count_control_in != control_in_before) {
+        blog("screen controls answer: %s\r\n", steps[control_step - 1]);
+        control_step = -1;
+        return;
+    }
+    if (!time_reached(control_step_at)) return;
+    if (control_step > 0)
+        blog("screen controls: no answer, %s (0x82: %lu NAKs, %lu wrong toggles)\r\n", steps[control_step - 1],
+             (unsigned long)pio_usb_in_naks, (unsigned long)pio_usb_in_mismatches);
+    if (control_step == (int)(sizeof steps / sizeof *steps)) { control_by_set_report = false; control_step = -1; return; }
+
+    uint8_t version[XT_CTL_REPORT_LEN] = {XT_CTL_REPORT_ID, XT_CTL_VERSION}, position[XT_CTL_REPORT_LEN] = {XT_CTL_REPORT_ID, XT_CTL_POSITION};
+    switch (control_step) {
+    case 2: {
+        // Whole strings, never length first. 5 isn't in any descriptor: iCUE reads it just before its first request.
+        static const uint8_t strings[] = {0, 2, 1, 3, 5};
+        static uint8_t text[255];
+        for (size_t i = 0; i < sizeof strings && control_idx != 0xff; i++) {
+            uint8_t result = tuh_descriptor_get_string_sync(control_addr, strings[i], strings[i] ? 0x0409 : 0, text, sizeof text);
+            blog("screen controls: string %u result %u\r\n", strings[i], result);
+        }
+        break;
+    }
+    case 3: restart_control_endpoints(); break;
+    case 4: control_by_set_report = true; break;
+    }
+    if (control_idx == 0xff) return;   // it went while the bridge waited for it
+    bool sent = send_to_screen(control_step == 1 ? version : position);
+    if (!sent) blog("screen controls: request not sent at step %d\r\n", control_step);
+    control_step++;
+    control_step_at = make_timeout_time_ms(2000);   // it took up to 1 s for iCUE
 }
 
 static uint8_t contact_max = 15;
@@ -273,8 +348,11 @@ void tuh_hid_mount_cb(uint8_t daddr, uint8_t idx, const uint8_t *desc, uint16_t 
         blog("screen controls found\r\n");
         control_addr = daddr;
         control_idx = idx;
-        control_msg_t ask = {{XT_CTL_REPORT_ID, XT_CTL_POSITION}};
-        queue_try_add(&control_out_q, &ask);
+        control_step = 0;
+        control_step_at = make_timeout_time_ms(500);
+        control_in_before = count_control_in;
+        control_by_set_report = false;
+        pio_usb_watch_addr = daddr;
     }
     // Poll the digitizer, the Corsair device, and the controller's mouse interface (80-byte descriptor) to notice if
     // the controller falls back to mouse mode. Skip the vendor interface: it would only add traffic on the PIO bus.

@@ -1,0 +1,40 @@
+diff --git a/src/pio_usb_host.c b/src/pio_usb_host.c
+index 4906493..4c5ffe7 100644
+--- a/src/pio_usb_host.c
++++ b/src/pio_usb_host.c
+@@ -31,6 +31,10 @@ enum {
+   TRANSACTION_MAX_RETRY = 3, // Number of times to retry a failed transaction
+ };
+ 
++// Counts for endpoint 0x82 of one device, for the bridge's log.
++volatile uint8_t pio_usb_watch_addr;
++volatile uint32_t pio_usb_in_naks, pio_usb_in_mismatches;
++
+ static alarm_pool_t *_alarm_pool = NULL;
+ static repeating_timer_t sof_rt;
+ // The sof_count may be incremented and then read on different cores.
+@@ -606,9 +610,11 @@ static int __no_inline_not_in_flash_func(usb_in_transaction)(pio_port_t *pp,
+       pio_usb_ll_transfer_continue(ep, receive_len);
+     } else {
+       // DATA0/1 mismatched, 0 for re-try next frame
++      if (ep->dev_addr == pio_usb_watch_addr && ep->ep_num == 0x82) pio_usb_in_mismatches++;
+     }
+   } else if (receive_pid == USB_PID_NAK) {
+     // NAK try again next frame
++    if (ep->dev_addr == pio_usb_watch_addr && ep->ep_num == 0x82) pio_usb_in_naks++;
+   } else if (receive_pid == USB_PID_STALL) {
+     pio_usb_ll_transfer_complete(ep, PIO_USB_INTS_ENDPOINT_STALLED_BITS);
+   } else {
+diff --git a/src/pio_usb_ll.h b/src/pio_usb_ll.h
+index cda7dae..d7a976c 100644
+--- a/src/pio_usb_ll.h
++++ b/src/pio_usb_ll.h
+@@ -105,6 +105,8 @@ extern root_port_t pio_usb_root_port[PIO_USB_ROOT_PORT_CNT];
+ #define PIO_USB_ROOT_PORT(_idx) (pio_usb_root_port + (_idx))
+ 
+ extern endpoint_t pio_usb_ep_pool[PIO_USB_EP_POOL_CNT];
++extern volatile uint8_t pio_usb_watch_addr;
++extern volatile uint32_t pio_usb_in_naks, pio_usb_in_mismatches;
+ #define PIO_USB_ENDPOINT(_idx) (pio_usb_ep_pool + (_idx))
+ 
+ extern pio_port_t pio_port[1];

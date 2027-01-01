@@ -73,7 +73,8 @@ Send `MODE` (a line, like `BOOT`) to resend the multi-touch switch by hand.
 ```
 
 Fetches pinned copies of the Pico SDK, Pico-PIO-USB and TinyUSB into `.deps`, applies
-`patches/tinyusb-skip-enum-strings.patch` (adds `CFG_TUH_ENUM_SKIP_STRINGS`), and builds
+`patches/tinyusb-skip-enum-strings.patch` (adds `CFG_TUH_ENUM_SKIP_STRINGS`) and
+`patches/pio-usb-count-naks.patch` (counts for the log), and builds
 `build-ci/xeneon_bridge.uf2`. Needs cmake, ninja and an `arm-none-eabi` GCC with newlib.
 
 The USB-A port uses GPIO12 (D+) and GPIO13 (D−). For another board, pass `-DBRIDGE_HOST_DP_PIN=<n>` (and

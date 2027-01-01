@@ -184,6 +184,16 @@ static class Native
         return GetMonitorInfoW(monitor.Handle, ref info) ? Rectangle.FromLTRB(info.Monitor.Left, info.Monitor.Top, info.Monitor.Right, info.Monitor.Bottom) : null;
     }
 
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out RECT rect);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    /// <summary>Where a window really is, whatever its form thinks.</summary>
+    public static Rectangle WindowBounds(IntPtr window) =>
+        GetWindowRect(window, out var r) ? Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom) : Rectangle.Empty;
+
+    /// <summary>Moves a window, above all others.</summary>
+    public static void Place(IntPtr window, Rectangle to) => SetWindowPos(window, -1, to.X, to.Y, to.Width, to.Height, 0);
+
     /// <summary>How Windows turns the picture: 0 to 3 quarter turns.</summary>
     public static int Orientation(MonitorInfo monitor) => (int)(Mode(monitor.Device, ENUM_CURRENT_SETTINGS)?.Orientation ?? 0);
 
