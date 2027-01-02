@@ -39,7 +39,16 @@ jobs:
       - name: App logic tests
         run: scripts/test.sh swift
       - name: Build
+        env: { XT_LOCAL_SIGNING: "1" }
         run: |
-          xcodebuild -project XeneonTouch.xcodeproj -scheme XeneonTouch -configuration Release \
+          scripts/build-app.sh -configuration Release \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             SWIFT_TREAT_WARNINGS_AS_ERRORS=YES GCC_TREAT_WARNINGS_AS_ERRORS=YES build
+      - name: Check version stamps
+        run: |
+          app=build/Build/Products/Release/XeneonTouch.app/Contents
+          stamp() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Info.plist"; }
+          dext=$app/Library/SystemExtensions/com.alexbal.XeneonTouch.Driver.dext
+          { stamp "$app" XeneonVersion; stamp "$app" CFBundleVersion; stamp "$app" CFBundleShortVersionString; } | diff - <(scripts/version.sh all)
+          { stamp "$dext" XeneonVersion; stamp "$dext" CFBundleVersion; } | diff - <(scripts/version.sh driver)
+          scripts/version.sh driver

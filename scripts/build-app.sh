@@ -11,8 +11,10 @@ if [ ! -f build/firmware/xeneon_bridge.uf2 ] && [ -f bridge/build-ci/xeneon_brid
   mkdir -p build/firmware && cp bridge/build-ci/xeneon_bridge.uf2 bridge/build-ci/xeneon_bridge.version build/firmware/
 fi
 { read -r label; read -r number; read -r marketing; } < <(scripts/version.sh all)
+{ read -r driver; read -r driver_number; } < <(scripts/version.sh driver)
 account=(-allowProvisioningUpdates)
 [ "${XT_LOCAL_SIGNING:-}" = 1 ] && account=()
 xcodebuild -project XeneonTouch.xcodeproj -scheme XeneonTouch ${account[@]+"${account[@]}"} \
   XT_VERSION="$label" CURRENT_PROJECT_VERSION="$number" MARKETING_VERSION="$marketing" \
+  XT_DRIVER_VERSION="$driver" XT_DRIVER_NUMBER="$driver_number" \
   "$@"

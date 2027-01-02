@@ -17,7 +17,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<string>$(XT_DRIVER_NUMBER)</string>
 	<key>IOKitPersonalities</key>
 	<dict>
 		<key>XeneonTouch</key>
@@ -62,14 +62,14 @@
 					<string>$(DEVELOPMENT_TEAM).com.alexbal.XeneonTouch</string>
 				</dict>
 				<key>XeneonVersion</key>
-				<string>$(XT_VERSION)</string>
+				<string>$(XT_DRIVER_VERSION)</string>
 			</dict>
 			<key>XeneonScaleXPermille</key>
 			<integer>1000</integer>
 			<key>XeneonScaleYPermille</key>
 			<integer>1000</integer>
 			<key>XeneonVersion</key>
-			<string>$(XT_VERSION)</string>
+			<string>$(XT_DRIVER_VERSION)</string>
 		</dict>
 		<key>XeneonTouchBridge</key>
 		<dict>
@@ -113,7 +113,7 @@
 					<string>$(DEVELOPMENT_TEAM).com.alexbal.XeneonTouch</string>
 				</dict>
 				<key>XeneonVersion</key>
-				<string>$(XT_VERSION)</string>
+				<string>$(XT_DRIVER_VERSION)</string>
 			</dict>
 			<key>XeneonScaleXPermille</key>
 			<integer>1000</integer>
@@ -122,7 +122,7 @@
 			<key>XeneonSkipModeSwitch</key>
 			<true/>
 			<key>XeneonVersion</key>
-			<string>$(XT_VERSION)</string>
+			<string>$(XT_DRIVER_VERSION)</string>
 		</dict>
 		<key>XeneonTouchMT</key>
 		<dict>
@@ -166,19 +166,19 @@
 					<string>$(DEVELOPMENT_TEAM).com.alexbal.XeneonTouch</string>
 				</dict>
 				<key>XeneonVersion</key>
-				<string>$(XT_VERSION)</string>
+				<string>$(XT_DRIVER_VERSION)</string>
 			</dict>
 			<key>XeneonScaleXPermille</key>
 			<integer>1000</integer>
 			<key>XeneonScaleYPermille</key>
 			<integer>1000</integer>
 			<key>XeneonVersion</key>
-			<string>$(XT_VERSION)</string>
+			<string>$(XT_DRIVER_VERSION)</string>
 		</dict>
 	</dict>
 	<key>OSBundleUsageDescription</key>
 	<string>Makes the Corsair Xeneon Edge touchscreen work as a touch display.</string>
 	<key>XeneonVersion</key>
-	<string>$(XT_VERSION)</string>
+	<string>$(XT_DRIVER_VERSION)</string>
 </dict>
 </plist>
