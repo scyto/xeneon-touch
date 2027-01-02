@@ -48,8 +48,8 @@ sealed class TrayApp : ApplicationContext
     ControlConnection? controls;   // open while the picture window or auto rotation needs it
     int? position, turnedTo;       // how the Xeneon Edge stands, and the position the picture was last turned to
     int positionPolls;
-    string? newVersion;            // on GitHub
-    bool checkingUpdates, keepMenu;
+    AvailableUpdate? newVersion;   // on GitHub
+    bool checkingUpdates, updating, keepMenu;
     int versionClicks;
     DateTime nextUpdateCheck;
     bool askingPosition;
@@ -78,7 +78,7 @@ sealed class TrayApp : ApplicationContext
         exitItem = new("Exit", null, (_, _) => ExitThread());
         versionItem = new("", null, (_, _) => VersionClicked());
         versionItem.MouseDown += (_, _) => keepMenu = true;
-        updateItem = new("", null, (_, _) => OpenUpdatePage());
+        updateItem = new("", null, (_, _) => InstallUpdate());
         updatesItem = new("Check for updates every day", null, (_, _) => { CheckUpdates = !CheckUpdates; nextUpdateCheck = default; Poll(); });
         checkItem = new("Check for updates now", null, (_, _) => FindUpdate(asked: true));
         var menu = new ContextMenuStrip();
@@ -103,6 +103,7 @@ sealed class TrayApp : ApplicationContext
         timer.Tick += (_, _) => Poll();
         timer.Start();
         Poll();
+        DeleteDownload();
         if (!setUp) Balloon("Finish setting up Xeneon Touch", "Click here. Windows asks for an administrator once, and then fixes happen by themselves.", SetUp);
     }
 
@@ -310,8 +311,9 @@ sealed class TrayApp : ApplicationContext
         recoverItem.Enabled = picture is Picture.Placeholder or Picture.Overridden or Picture.Unsure && !recovering;
         versionItem.Text = $"Xeneon Touch {Log.Version}{(DevBuilds ? " (dev build checks on)" : "")}";
         updateItem.Visible = newVersion != null;
-        updateItem.Text = $"Xeneon Touch {newVersion} is available…";
-        checkItem.Enabled = !checkingUpdates;
+        updateItem.Text = updating ? $"Downloading {newVersion?.Label}…" : Admin.RunningInstalled ? $"Update to {newVersion?.Label}" : $"Xeneon Touch {newVersion?.Label} is available…";
+        updateItem.Enabled = !updating;
+        checkItem.Enabled = !checkingUpdates && !updating;
         bridgeItem.Visible = bridgeUpdating || Bridge.UpdateAvailable;
         bridgeItem.Enabled = !bridgeUpdating && !recovering;
         bridgeItem.Text = $"Update the bridge's firmware to {Bridge.BundledVersion}…";
@@ -337,7 +339,7 @@ sealed class TrayApp : ApplicationContext
 
     async void FindUpdate(bool asked)
     {
-        if (checkingUpdates) return;
+        if (checkingUpdates || updating) return;
         checkingUpdates = true;
         bool dev = DevBuilds;
         var kind = dev ? "dev build" : "release";
@@ -347,22 +349,60 @@ sealed class TrayApp : ApplicationContext
         checkingUpdates = false;
         if (dev != DevBuilds) { newVersion = null; FindUpdate(asked); return; }   // switched meanwhile
         nextUpdateCheck = DateTime.UtcNow + (problem == null ? UpdateInterval : UpdateRetry);
-        Log.Write($"update check ({kind}s): {problem ?? newVersion ?? "nothing newer"}");
+        Log.Write($"update check ({kind}s): {problem ?? newVersion?.Label ?? "nothing newer"}");
         if (problem != null) { if (asked) Balloon("Couldn't check for updates", problem); }
         else if (newVersion == null) { if (asked) Balloon("Xeneon Touch is up to date", $"There is no newer {kind} than {Log.Version}."); }
-        else if (asked || Notified != newVersion)
+        else if (asked || Notified != newVersion.Label)
         {
-            Notified = newVersion;
-            Balloon($"Xeneon Touch {newVersion} is available", "Click here to open the download page.", OpenUpdatePage);
+            Notified = newVersion.Label;
+            Balloon($"Xeneon Touch {newVersion.Label} is available", Admin.RunningInstalled ? "Click here to update. Windows asks for an administrator." : "Click here to open the download page.", InstallUpdate);
         }
         Show();
     }
 
-    /// <summary>A dev build's draft shows on the list of releases, for people who may see it.</summary>
-    void OpenUpdatePage()
+    /// <summary>
+    /// Downloads the newer version and starts it. It closes this copy, replaces it and starts the installed copy again (see
+    /// Program.Update). A copy that isn't installed can't be replaced that way, so that opens the download page.
+    /// </summary>
+    async void InstallUpdate()
     {
-        var page = newVersion is { } v && Updates.Release(v) != null ? $"{Updates.Page}/tag/{v}" : Updates.Page;
-        Process.Start(new ProcessStartInfo(page) { UseShellExecute = true });
+        if (newVersion is not { } update || updating) return;
+        if (!Admin.RunningInstalled) { Process.Start(new ProcessStartInfo(update.Page) { UseShellExecute = true }); return; }
+        // Closing halfway through these could leave the Xeneon Edge without a picture, or the bridge without firmware.
+        bool NotNow()
+        {
+            if (!recovering && !busy && !bridgeUpdating) return false;
+            Balloon("Xeneon Touch is busy", "Try the update again in a minute.");
+            return true;
+        }
+        if (NotNow()) return;
+        updating = true;
+        Show();
+        Log.Write($"updating to {update.Label}");
+        try
+        {
+            var exe = await Task.Run(() => Updates.Fetch(update, UpdateFolder));
+            if (FileVersionInfo.GetVersionInfo(exe).ProductVersion != update.Label) throw new UpdateException("The download is another version.");
+            if (!NotNow()) Process.Start(new ProcessStartInfo(exe, Program.AskedUpdate) { UseShellExecute = true });
+        }
+        catch (Exception e)
+        {
+            Log.Write($"update: {e}");
+            Balloon("The update didn't work", e is UpdateException or HttpRequestException ? e.Message : "The log has the details.");
+        }
+        updating = false;
+        Show();
+    }
+
+    static readonly string UpdateFolder = Path.Combine(Path.GetDirectoryName(Log.File)!, "update");
+
+    /// <summary>Deletes the last update's download, once the program in it has closed.</summary>
+    async void DeleteDownload()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(30));
+        if (updating) return;   // it uses the same folder, and empties it first
+        try { if (Directory.Exists(UpdateFolder)) Directory.Delete(UpdateFolder, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("couldn't delete the update's download: " + e.Message); }
     }
 
     void VersionClicked()

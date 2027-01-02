@@ -7,6 +7,9 @@ static class Program
     /// <summary>Set by setup: the installed copy to start once this one has stopped.</summary>
     public static string? RestartAs;
 
+    /// <summary>Started by the installed copy, where the user already chose to update.</summary>
+    public const string AskedUpdate = "--update";
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -15,7 +18,7 @@ static class Program
         if (args is [Admin.SignIn] && !TrayApp.StartAtSignIn) return 0;
 
         ApplicationConfiguration.Initialize();
-        if (!Admin.RunningInstalled && Admin.IsSetUp()) { Update(); return 0; }
+        if (!Admin.RunningInstalled && Admin.IsSetUp()) { Update(ask: args is not [AskedUpdate]); return 0; }
 
         using (var once = new Mutex(true, @"Local\XeneonTouch", out bool first))
         {
@@ -37,11 +40,11 @@ static class Program
     /// Replaces the installed copy with this one and starts it. This copy never shows a tray icon: Windows remembers an
     /// icon's place by the program's path, so only the installed copy's icon stays where the user put it.
     /// </summary>
-    static void Update()
+    static void Update(bool ask)
     {
         const string title = "Xeneon Touch";
         var installed = FileVersionInfo.GetVersionInfo(Admin.InstalledExe).ProductVersion;
-        if (MessageBox.Show($"Update Xeneon Touch from {installed} to {Log.Version}? Windows will ask for an administrator.", title,
+        if (ask && MessageBox.Show($"Update Xeneon Touch from {installed} to {Log.Version}? Windows will ask for an administrator.", title,
                 MessageBoxButtons.OKCancel) != DialogResult.OK) return;
 
         using (var once = new Mutex(false, @"Local\XeneonTouch"))
