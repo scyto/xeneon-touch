@@ -397,9 +397,10 @@ sealed class TrayApp : ApplicationContext
     static readonly string UpdateFolder = Path.Combine(Path.GetDirectoryName(Log.File)!, "update");
 
     /// <summary>Deletes the last update's download, once the program in it has closed.</summary>
-    static async void DeleteDownload()
+    async void DeleteDownload()
     {
         await Task.Delay(TimeSpan.FromSeconds(30));
+        if (updating) return;   // it uses the same folder, and empties it first
         try { if (Directory.Exists(UpdateFolder)) Directory.Delete(UpdateFolder, recursive: true); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("couldn't delete the update's download: " + e.Message); }
     }
