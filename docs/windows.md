@@ -60,7 +60,9 @@ with older firmware needs an update first.
 ## Updating the app
 
 The app asks GitHub for a newer release when it starts and once a day, and tells you in the tray menu and with one
-notification. It opens the download page; you install the new version yourself. It sends GitHub nothing about you or your
+notification. Choose **Update to…** in the tray menu to download and install the new version; Windows asks for an
+administrator. Until the app is signed, the download is only checked against the checksum GitHub lists. Before **Set up**, it opens
+the download page instead. It sends GitHub nothing about you or your
 PC beyond a normal web request. To stop it, untick **Check for updates every day** in the tray menu.
 
 ## Updating the bridge

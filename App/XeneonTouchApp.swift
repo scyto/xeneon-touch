@@ -306,9 +306,12 @@ private struct StatusRows: View {
             StatusRow(symbol: done ? "checkmark.circle" : "arrow.triangle.2.circlepath", color: done ? .green : .orange,
                       title: "HDMI recovery", detail: agent.recovery.description)
         }
-        if let label = updates.available {
-            StatusRow(symbol: "arrow.down.circle", color: .blue, title: "Update", detail: "Xeneon Touch \(label) is available.")
-            Button("Open the download page") { updates.openPage() }
+        if let update = updates.available {
+            StatusRow(symbol: "arrow.down.circle", color: .blue, title: "Xeneon Touch \(update.label)", detail: updates.status)
+            HStack {
+                Button("Update") { updates.install() }.disabled(updates.installing || updates.checking)
+                Button("See the release") { updates.openPage() }
+            }
         } else if updates.devBuilds {
             StatusRow(symbol: "hammer", color: .secondary, title: "Dev build checks are on", detail: updates.status)
         }

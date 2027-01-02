@@ -1,8 +1,7 @@
 name: Dev build
 
-# A push to dev replaces the draft release of each app it changes (visible to maintainers on the Releases page), labelled with
-# the commit (dev-<sha>): "dev-build" for the Mac app and bridge firmware, "dev-build-windows" for the Windows app. An app that
-# hasn't changed since its draft keeps it. Same pipeline as Release: firmware on GitHub Linux, app and driver signed on the
+# A push to dev publishes a pre-release of each app it changes, labelled with the commit (dev-<sha>): tag mac-dev-<sha> for the
+# Mac app and bridge firmware, windows-dev-<sha> for the Windows app. An app that hasn't changed since its last one keeps it. Same pipeline as Release: firmware on GitHub Linux, app and driver signed on the
 # self-hosted Mac, Windows app on GitHub Windows.
 
 on:
@@ -17,9 +16,8 @@ permissions:
 
 jobs:
   changes:
-    name: What changed since each draft
+    name: What changed since each build
     runs-on: ubuntu-latest
-    permissions: { contents: write }   # drafts are visible only with write access
     outputs:
       mac: ${{ steps.changed.outputs.mac }}
       windows: ${{ steps.changed.outputs.windows }}
@@ -27,12 +25,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { fetch-depth: 0 }
       - id: changed
-        # Not since the last push: its build may have been cancelled or have failed. No draft: build.
+        # Not since the last push: its build may have been cancelled or have failed. None yet: build.
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          built() { gh release view "$1" --repo "$GITHUB_REPOSITORY" --json targetCommitish --jq .targetCommitish 2>/dev/null || true; }
-          { scripts/changed.sh "$(built dev-build)" | grep ^mac=
-            scripts/changed.sh "$(built dev-build-windows)" | grep ^windows=; } | tee -a "$GITHUB_OUTPUT"
+          { scripts/changed.sh "$(scripts/publish-dev.sh mac)" | grep ^mac=
+            scripts/changed.sh "$(scripts/publish-dev.sh windows)" | grep ^windows=; } | tee -a "$GITHUB_OUTPUT"
 
   firmware:   # both apps contain it
     needs: changes
@@ -74,7 +71,7 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: app, path: dist }
       - env: { GH_TOKEN: "${{ github.token }}" }
-        run: scripts/publish-dev.sh dev-build "Dev build" "Latest Mac app and bridge firmware from the dev branch. Development-signed; for testing." dist/*.zip dist/*.uf2
+        run: scripts/publish-dev.sh mac "Mac dev build" "Mac app and bridge firmware from the dev branch. Development-signed; for testing." dist/*.zip dist/*.uf2
 
   publish-windows:
     needs: windows
@@ -85,4 +82,4 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { pattern: "XeneonTouch-Windows-*", merge-multiple: true, path: dist }
       - env: { GH_TOKEN: "${{ github.token }}" }
-        run: scripts/publish-dev.sh dev-build-windows "Windows dev build" "Latest Windows app from the dev branch. Not signed; for testing." dist/*.zip
+        run: scripts/publish-dev.sh windows "Windows dev build" "Windows app from the dev branch. Not signed; for testing." dist/*.zip

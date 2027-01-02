@@ -69,7 +69,8 @@ permissions needed.
 ### Updating
 
 The app asks GitHub for a newer release when it starts and once a day, and tells you in the menu and with one
-notification. It opens the download page; you install the new version yourself. It sends GitHub nothing about you or your
+notification. Click **Update** to download the new version, replace the app and restart it. The app only accepts a
+download that is signed by the same developer. It sends GitHub nothing about you or your
 Mac beyond a normal web request. To stop it, turn off Settings › Versions › **Check for updates every day**.
 
 When a newer driver is in the app, Settings › Touch driver shows **Update**. Click it. The app then reconnects

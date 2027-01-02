@@ -40,13 +40,13 @@ To build: [Mac](docs/mac.md#build), [Windows](docs/windows.md#build), [bridge](b
 | Branch | Version label | Published as |
 | --- | --- | --- |
 | `main` | Tag, e.g. `v0.2.0` | Release |
-| `dev` | Commit, e.g. `dev-1a2b3c4` | Rolling `dev-build` pre-release |
+| `dev` | Commit, e.g. `dev-1a2b3c4` | Pre-releases `mac-dev-1a2b3c4` and `windows-dev-1a2b3c4`; the newest two are kept |
 
 Both apps, the driver and the bridge show the label in their menu or log. `scripts/version.sh` computes it; the Windows
 build follows the same rule.
 
 To test the apps' update check with dev builds, click the version in the menu five times. The app then looks for the newest build
-of `dev` instead of a release. Only maintainers can download it. Five more clicks switch back.
+of `dev` instead of a release. Five more clicks switch back.
 
 ## Contributing
 
