@@ -15,11 +15,12 @@ struct AvailableUpdate: Equatable {
     let tag: String, asset: String
     let sha256: String?   // as GitHub lists it
 
-    var page: URL { URL(string: "https://github.com/scyto/xeneon-touch/releases/tag/\(tag)")! }
-    var download: URL { URL(string: "https://github.com/scyto/xeneon-touch/releases/download/\(tag)/\(asset)")! }
+    var page: URL { Updates.page.appendingPathComponent("tag/\(tag)") }
+    var download: URL { Updates.page.appendingPathComponent("download/\(tag)/\(asset)") }
 }
 
 enum Updates {
+    static let page = URL(string: "https://github.com/scyto/xeneon-touch/releases")!
     static let api = "https://api.github.com/repos/scyto/xeneon-touch"
     private static let devTag = "mac-dev-"
 

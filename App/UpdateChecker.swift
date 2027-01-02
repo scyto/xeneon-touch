@@ -94,7 +94,7 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
     }
 
     func openPage() {
-        if let available { NSWorkspace.shared.open(available.page) }
+        NSWorkspace.shared.open(available?.page ?? Updates.page)
     }
 
     // Downloads the newer version, replaces this app and restarts it.
@@ -153,7 +153,9 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler done: @escaping () -> Void) {
         DispatchQueue.main.async {
-            if response.actionIdentifier == Self.updateAction { self.install() } else if response.actionIdentifier == UNNotificationDefaultActionIdentifier { self.openPage() }
+            // A notification from before a restart: nothing has been found yet, so that opens the list of releases.
+            if response.actionIdentifier == Self.updateAction, self.available != nil { self.install() }
+            else if response.actionIdentifier != UNNotificationDismissActionIdentifier { self.openPage() }
             done()
         }
     }
